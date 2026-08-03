@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#3b82f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="MD Reader">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MD Reader</title>
+
+  <!-- highlight.js 主题样式（本地，离线） -->
+  <link rel="stylesheet" href="vendor/github.min.css">
+
+  <!-- 主样式 -->
+  <link rel="stylesheet" href="css/main.css">
+
+  <style>
+    :root {
+      --bg-primary: #ffffff;
+      --bg-secondary: #f9fafb;
+      --bg-tertiary: #f3f4f6;
+      --text-primary: #111827;
+      --text-secondary: #6b7280;
+      --border-color: #e5e7eb;
+      --accent-color: #3b82f6;
+      --accent-hover: #2563eb;
+    }
+
+    .theme-dark {
+      --bg-primary: #111827;
+      --bg-secondary: #1f2937;
+      --bg-tertiary: #374151;
+      --text-primary: #f9fafb;
+      --text-secondary: #9ca3af;
+      --border-color: #4b5563;
+      --accent-color: #60a5fa;
+      --accent-hover: #3b82f6;
+    }
+
+    .theme-sepia {
+      --bg-primary: #f4ecd8;
+      --bg-secondary: #e8dcc0;
+      --bg-tertiary: #dccfa8;
+      --text-primary: #433422;
+      --text-secondary: #5a4a36;
+      --border-color: #a89770;
+      --accent-color: #a3752e;
+      --accent-hover: #8b6326;
+    }
+  </style>
+
+  <!-- 主题预应用：避免刷新时 light→dark 闪烁 -->
+  <script src="js/theme-preapply.js"></script>
+</head>
+<body class="theme-light">
+
+  <div id="app" class="app-container">
+
+    <!-- 左侧边栏 -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h1 class="app-title"><span class="app-logo" data-icon="book-open"></span>MD Reader</h1>
+        <button id="toggle-sidebar" class="icon-btn" aria-label="折叠侧栏" data-icon="panel-left"></button>
+      </div>
+
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="files"><span data-icon="folder"></span>文件</button>
+        <button class="tab-btn" data-tab="toc"><span data-icon="list"></span>目录</button>
+        <button class="tab-btn" data-tab="history"><span data-icon="clock"></span>历史</button>
+      </div>
+
+      <div class="tab-content">
+        <div id="panel-files" class="panel">
+          <div class="panel-actions">
+            <button id="open-folder-btn" class="btn btn-primary"><span data-icon="folder-open"></span>打开文件夹</button>
+            <button id="open-file-btn" class="btn btn-secondary"><span data-icon="file-text"></span>打开文件</button>
+            <button id="clear-files-btn" class="btn btn-danger hidden"><span data-icon="x"></span>清空</button>
+          </div>
+          <input type="file" id="file-input" accept=".md,.markdown,.txt" multiple hidden>
+          <div id="file-tree" class="file-list"></div>
+        </div>
+
+        <div id="panel-toc" class="panel hidden">
+          <div id="toc-list" class="toc-list"></div>
+        </div>
+
+        <div id="panel-history" class="panel hidden">
+          <div id="history-list" class="history-list"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 移动端侧边栏遮罩 -->
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+    <!-- 主阅读区 -->
+    <main class="main-content">
+
+      <header class="toolbar">
+        <div class="toolbar-left">
+          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="菜单" data-icon="menu"></button>
+          <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
+        </div>
+        <div class="toolbar-right">
+          <div class="theme-toggle" role="group" aria-label="主题切换">
+            <button class="theme-btn" data-theme="light" aria-label="浅色" data-icon="sun"></button>
+            <button class="theme-btn" data-theme="dark" aria-label="深色" data-icon="moon"></button>
+            <button class="theme-btn" data-theme="sepia" aria-label="护眼" data-icon="scroll-text"></button>
+            <button class="theme-btn" data-theme="auto" aria-label="跟随系统" data-icon="monitor"></button>
+          </div>
+
+          <span class="toolbar-divider"></span>
+
+          <div class="reading-popover-wrap">
+            <button id="reading-btn" class="icon-btn" aria-label="阅读样式" title="阅读样式" data-icon="type"></button>
+            <div id="reading-popover" class="reading-popover hidden">
+              <div class="reading-row">
+                <span class="reading-label">字号</span>
+                <div class="seg" data-seg="font-size">
+                  <button data-value="14">小</button>
+                  <button data-value="16">中</button>
+                  <button data-value="18">大</button>
+                </div>
+              </div>
+              <div class="reading-row">
+                <span class="reading-label">行宽</span>
+                <div class="seg" data-seg="content-width">
+                  <button data-value="narrow">窄</button>
+                  <button data-value="comfort">中</button>
+                  <button data-value="wide">宽</button>
+                </div>
+              </div>
+              <div class="reading-row">
+                <span class="reading-label">行距</span>
+                <div class="seg" data-seg="line-height">
+                  <button data-value="tight">紧</button>
+                  <button data-value="normal">中</button>
+                  <button data-value="loose">松</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="shortcuts-btn" class="icon-btn" aria-label="快捷键" title="快捷键 ?" data-icon="keyboard"></button>
+
+          <span class="toolbar-divider"></span>
+
+          <div class="search-box">
+            <span class="search-icon" data-icon="search"></span>
+            <input type="text" id="search-input" placeholder="搜索文档…  Enter 跳转" class="search-input">
+            <span id="search-count" class="search-count hidden">0/0</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 标签页栏 -->
+      <div id="tab-bar" class="tab-bar hidden">
+        <div id="tab-list" class="tab-list" role="tablist"></div>
+        <button id="new-tab-btn" class="tab-new-btn" aria-label="新建标签页" data-icon="plus" title="新建标签页 (Ctrl+T)"></button>
+      </div>
+
+      <!-- 阅读内容区 -->
+      <div id="reader-container" class="reader-container">
+        <article id="reader-source" class="reader-pane">
+          <div id="content-source" class="content-wrapper">
+            <!-- 内容由 JS 渲染 -->
+          </div>
+        </article>
+      </div>
+
+      <footer class="status-bar">
+        <div><span id="read-progress">0%</span> 已读</div>
+        <div><span id="word-count">0</span> 字</div>
+      </footer>
+
+    </main>
+
+    <!-- 右侧元数据面板 -->
+    <aside id="meta-panel" class="meta-panel hidden">
+      <div class="meta-header">
+        <h2 class="meta-title"><span data-icon="file-text"></span>元数据</h2>
+        <button id="toggle-meta" class="icon-btn" aria-label="收起元数据" data-icon="panel-right"></button>
+      </div>
+      <div id="meta-content" class="meta-content"></div>
+    </aside>
+
+  </div>
+
+  <!-- 拖拽覆盖层 -->
+  <div id="drop-overlay" class="drop-overlay hidden">
+    <div class="drop-message">
+      <div class="drop-icon" data-icon="upload-cloud"></div>
+      <p>释放打开文件</p>
+    </div>
+  </div>
+
+  <!-- 命令面板 -->
+  <div id="cmdk" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-close-cmdk></div>
+    <div class="cmdk-card">
+      <div class="cmdk-input-wrap">
+        <span class="cmdk-icon" data-icon="search"></span>
+        <input id="cmdk-input" type="text" autocomplete="off" placeholder="跳转文件 / 切换主题 / 命令…">
+        <span class="cmdk-hint">Esc 关闭</span>
+      </div>
+      <div id="cmdk-list" class="cmdk-list"></div>
+      <div class="cmdk-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 执行</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 快捷键面板 -->
+  <div id="shortcuts-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2><span data-icon="keyboard"></span>键盘快捷键</h2>
+        <button class="icon-btn" data-close-modal aria-label="关闭" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="kbd-grid">
+          <div class="kbd-section"><h3>导航</h3>
+            <div class="kbd-row"><kbd>j</kbd> / <kbd>k</kbd><span>向下/向上滚动</span></div>
+            <div class="kbd-row"><kbd>g</kbd> / <kbd>G</kbd><span>顶部/底部</span></div>
+            <div class="kbd-row"><kbd>[</kbd> / <kbd>]</kbd><span>上一/下一文件</span></div>
+          </div>
+          <div class="kbd-section"><h3>搜索</h3>
+            <div class="kbd-row"><kbd>/</kbd><span>聚焦搜索框</span></div>
+            <div class="kbd-row"><kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd><span>下一/上一命中</span></div>
+            <div class="kbd-row"><kbd>Esc</kbd><span>清空搜索</span></div>
+          </div>
+          <div class="kbd-section"><h3>面板</h3>
+            <div class="kbd-row"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd><span>命令面板</span></div>
+            <div class="kbd-row"><kbd>s</kbd><span>切换侧栏</span></div>
+            <div class="kbd-row"><kbd>m</kbd><span>切换元数据栏</span></div>
+            <div class="kbd-row"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd><span>浅色/深色/护眼主题</span></div>
+            <div class="kbd-row"><kbd>?</kbd><span>显示本面板</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- vendor（本地，离线） -->
+  <script src="vendor/marked.min.js"></script>
+  <script src="vendor/purify.min.js"></script>
+  <script src="vendor/js-yaml.min.js"></script>
+  <script src="vendor/highlight.min.js"></script>
+
+  <!-- 模块加载 -->
+  <script src="js/utils/helpers.js"></script>
+  <script src="js/utils/icons.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/modules/toast.js"></script>
+  <script src="js/modules/storage.js"></script>
+  <script src="js/modules/markdown.js"></script>
+  <script src="js/modules/toc.js"></script>
+  <script src="js/modules/glossary.js"></script>
+  <script src="js/modules/skill-parser.js"></script>
+  <script src="js/modules/file-manager.js"></script>
+  <script src="js/modules/command-palette.js"></script>
+  <script src="js/modules/ui.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>
