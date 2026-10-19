@@ -1,6 +1,24 @@
 # MD Reader
 
+> **自建演示项目，非商业客户订单 —— 展示本地 Markdown 阅读器的实现能力。**
+
 本地 Markdown 阅读器桌面应用（Electron），复用 `翻译阅读器制作_v2` 前端，完全离线运行。
+
+## 界面预览
+
+| 主界面（文件树 + 预览） | 深色主题 |
+|---|---|
+| ![主界面](docs/screenshots/01-main-interface.png) | ![深色主题](docs/screenshots/02-theme-dark.png) |
+
+| 护眼主题 | 命令面板（Cmd/Ctrl + K） |
+|---|---|
+| ![护眼主题](docs/screenshots/03-theme-sepia.png) | ![命令面板](docs/screenshots/04-command-palette.png) |
+
+| 命令面板（搜索态） | 快捷键面板 |
+|---|---|
+| ![命令面板搜索](docs/screenshots/05-command-palette-search.png) | ![快捷键面板](docs/screenshots/06-shortcuts.png) |
+
+截图由 `desktop-app/capture-screenshots.cjs` 在真实 Electron 渲染进程中生成（`npx electron capture-screenshots.cjs docs/screenshots`），非手工拼图。
 
 ## 功能
 

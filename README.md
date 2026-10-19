@@ -1,6 +1,22 @@
 # MD Reader
 
+> **自建演示项目，非商业客户订单 —— 展示本地 Markdown 阅读器的实现能力。**
+
 本地 Markdown 阅读器 — 文件夹浏览 + 系统文件关联 + 多标签页
+
+## 界面预览
+
+| 主界面（文件树 + 预览） | 深色主题 |
+|---|---|
+| ![主界面](desktop-app/docs/screenshots/01-main-interface.png) | ![深色主题](desktop-app/docs/screenshots/02-theme-dark.png) |
+
+| 护眼主题 | 命令面板（Cmd/Ctrl + K） |
+|---|---|
+| ![护眼主题](desktop-app/docs/screenshots/03-theme-sepia.png) | ![命令面板](desktop-app/docs/screenshots/04-command-palette.png) |
+
+| 命令面板（搜索态） | 快捷键面板 |
+|---|---|
+| ![命令面板搜索](desktop-app/docs/screenshots/05-command-palette-search.png) | ![快捷键面板](desktop-app/docs/screenshots/06-shortcuts.png) |
 
 ## 功能特性
 
@@ -19,15 +35,17 @@
 
 ### Windows
 
-1. 下载 [最新 Release](https://github.com/selectcpt-beep/md-reader/releases) 中的 `MD Reader Setup x.x.x.exe`
-2. 运行安装包，按向导完成安装
-3. 桌面出现 MD Reader 快捷方式，双击启动
+1. 前往 [Releases · v0.1.1](https://github.com/selectcpt-beep/md-reader/releases/tag/v0.1.1)
+2. 下载安装版 [`MD.Reader.Setup.0.1.0.exe`](https://github.com/selectcpt-beep/md-reader/releases/download/v0.1.1/MD.Reader.Setup.0.1.0.exe)（NSIS 安装向导），或免安装便携版 [`MD.Reader.0.1.0.exe`](https://github.com/selectcpt-beep/md-reader/releases/download/v0.1.1/MD.Reader.0.1.0.exe)
+3. 运行安装包，按向导完成安装；桌面出现 MD Reader 快捷方式，双击启动
 
 ### macOS
 
-1. 下载 `MD Reader-x.x.x-universal.dmg`
+1. 下载 [`MD.Reader-0.1.0-universal.dmg`](https://github.com/selectcpt-beep/md-reader/releases/download/v0.1.1/MD.Reader-0.1.0-universal.dmg)（Apple Silicon + Intel 通用二进制）
 2. 打开 DMG，拖入 Applications 文件夹
-3. 首次打开需在「系统偏好设置 → 安全性」中允许运行
+3. **未签名**：本项目未配置 Apple Developer 账号，DMG 未做代码签名与公证。首次打开会被 Gatekeeper 拦截，需要在「系统设置 → 隐私与安全性」中点「仍要打开」，或在访达中右键 → 打开。详见 [已知限制](#已知限制与限制说明)
+
+> 版本号说明：Release tag 为 `v0.1.1`，安装包内 `package.json` 版本仍为 `0.1.0`，所以产物文件名里是 `0.1.0`。两者是同一个发布。
 
 ## 开发
 
@@ -72,6 +90,17 @@ desktop-app/
 ├── tests/              # 单元测试
 └── package.json
 ```
+
+## 已知限制与限制说明
+
+- **macOS 未签名**：未开通 Apple Developer Program，DMG 无代码签名与公证，Gatekeeper 会拦截首次启动。这不是待修复的小问题，是当前明确接受的限制。
+- **Windows「打开方式」右键菜单**：文件关联已注册，双击 `.md` 可直接打开；但「打开方式」对话框列表中不显示 MD Reader（electron-builder 24.x 的已知行为，未写 `OpenWithProgids`）。需要时可手动执行：
+  ```
+  reg add "HKCU\Software\Classes\.md\OpenWithProgids" /v "Markdown File" /f
+  ```
+- **macOS Finder 双击**：v0.1.1 只从 `process.argv` 接收文件，未实现 `app.on('open-file')`，Finder 双击暂不可用。
+
+更多验收状态与踩坑记录见 [`desktop-app/README.md`](desktop-app/README.md)。
 
 ## License
 

@@ -7,3 +7,5 @@ coverage/
 .vscode/*.log
 .env
 .env.*
+# 截图脚本生成的临时演示数据（截图本身在 docs/screenshots/，会提交）
+.screenshots-sample/
