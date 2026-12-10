@@ -11,6 +11,43 @@ import { safeClickPlugin } from './safe-click.js';
 import { vitePressContainersPlugin } from './vitepress-containers.js';
 import { emojiShortcodePlugin } from './emoji-shortcode.js';
 
+// 第一行文字的顶边：单元格矩形含内边距和边框，矩形顶边在第一行文字上面
+// （第六轮探针实测：首格矩形顶边 362.98，第一行文字顶边 400.98，差 38px；
+// 表格行很高，文字离格顶很远）。标题底边到第一行文字顶边之间的整条带子
+// 都算缝隙：表顶边沿、表顶内侧 1/2px 的点，人眼看着是缝隙，几何上都在
+// 这个带子里。取第一行各格第一行文字顶边的最小值；某格没文字就跳过；
+// 整行都没文字就退回首格矩形顶边（老行为）。
+function firstRowTextTop(table) {
+  try {
+    const firstRow = table.querySelector('tr');
+    if (!firstRow) return null;
+    let top = null;
+    const cells = firstRow.querySelectorAll('th,td');
+    for (const cell of cells) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let n = null;
+      let tn = null;
+      while ((n = walker.nextNode())) {
+        if (n.textContent && n.textContent.trim()) { tn = n; break; }
+      }
+      if (!tn) continue;
+      const range = document.createRange();
+      range.selectNodeContents(tn);
+      const rects = range.getClientRects();
+      if (rects && rects.length) {
+        const t = rects[0].top;
+        if (top == null || t < top) top = t;
+      }
+    }
+    if (top != null) return top;
+    const firstCell = table.querySelector('th,td');
+    const fr = firstCell && firstCell.getBoundingClientRect ? firstCell.getBoundingClientRect() : null;
+    return fr ? fr.top : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // 点是不是真的落在某个单元格上：光看 elementFromPoint 不够——
 // 探针实测：表顶上方 1px 的点按命中测试也会落在 th 上（边框/内边距/
 // 缩放取整），只凭 closest('th,td') 会把表顶缝隙误判成表内。
@@ -23,7 +60,19 @@ function pointOnRealCell(clientX, clientY) {
   if (!cell) return false;
   const r = cell.getBoundingClientRect ? cell.getBoundingClientRect() : null;
   if (!r || !r.width || !r.height) return false;
-  return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  if (!(clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) return false;
+  // 第一行再加一道：点在第一行文字顶边之上不算落在单元格上——那是
+  // 标题底边到第一行文字顶边之间的缝隙带（边框、内边距都在文字上面），
+  // 人眼看着是缝隙的点几何上落在这里。只凭矩形顶边判，表顶边沿和
+  // 表顶内侧 1/2px 的点会被误判成表内（第六轮探针证实，之前三次都是
+  // 这么漏过去的）。非第一行的格子不走这道（行间点本来就在表里）。
+  const row = cell.parentElement;
+  const table = cell.closest('table');
+  if (table && row && row === table.querySelector('tr')) {
+    const textTop = firstRowTextTop(table);
+    if (textTop != null && clientY < textTop) return false;
+  }
+  return true;
 }
 
 // 表格外的点、表格里的光标：把光标拉回表格外最近的段落。
@@ -78,6 +127,13 @@ function insertParagraphBefore(view, tablePos) {
 //    已进 table 矩形，但人眼看着是缝隙。改判“点在真实单元格上”
 //    （pointOnRealCell：命中测试落在 th/td 上、且点在该格矩形里才算），
 //    表顶边沿的点继续走缝隙逻辑；表里更深处（行间边框等）才不管。
+// 第六轮（2026-12-11 探针证实）又钉死一个：边界不能用单元格矩形顶、
+// 也不能用表格矩形顶——首格矩形顶边 362.98，第一行文字顶边 400.98，
+// 差 38px；表顶边沿和表顶内侧 1/2px 的点几何上已进首格矩形，人眼看着
+// 是缝隙。边界改用第一行文字的顶边（firstRowTextTop，Range 取首行矩形）：
+// 标题底边到第一行文字顶边之间的整条带子都算缝隙，一律在表前插段落。
+// pointOnRealCell 里第一行的格子也加了同一道（点在文字顶边之上不算表内），
+// fixTableLeak / recheckTableLeak / focusAt 的 guard 跟着一起修好。
 // 返回 true 表示已处理（调用方不用再纠正）；false 表示不是表上缝隙，走老逻辑。
 function correctTopGapClick(view, clientX, clientY) {
   const doc = view.state.doc;
@@ -93,11 +149,17 @@ function correctTopGapClick(view, clientX, clientY) {
       if (!r.width || !r.height) continue;
       const inRect = clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
       if (inRect) {
-        // 在表框里但没落在真实单元格上：只在表顶边沿（第一行格子顶边之上）
-        // 才算表上缝隙；再往里（行与行之间的边框等）不管。
+        // 在表框里：只有点在第一行文字顶边之下才算表内；文字顶边之上
+        // （边框、内边距区）都算表上缝隙。原来用首格矩形顶边判，表顶边沿
+        // 和表顶内侧 1/2px 的点几何上已进矩形、人眼看着是缝隙，被误判成
+        // 表内（第六轮探针证实：首格顶边 362.98，文字顶边 400.98，差 38px；
+        // 表顶边沿 0px 那个点只凭取整运气才过）。拿不到文字顶边时才退回
+        // 首格矩形顶边（老行为）。
+        const textTop = firstRowTextTop(t);
         const firstCell = t.querySelector('th,td');
         const fr = firstCell && firstCell.getBoundingClientRect ? firstCell.getBoundingClientRect() : null;
-        if (fr && clientY < fr.top) {
+        const topEdge = textTop != null ? textTop : (fr ? fr.top : null);
+        if (topEdge != null && clientY < topEdge) {
           target = t;
           targetRect = r;
         } else {

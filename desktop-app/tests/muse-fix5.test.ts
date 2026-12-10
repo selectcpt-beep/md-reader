@@ -33,9 +33,14 @@ describe('Bug 1：点在真实单元格上才算表内', () => {
     expect(body).not.toContain("if (clientY >= r.top && clientY <= r.bottom && clientX >= r.left && clientX <= r.right) return false;");
   });
 
-  it('表顶边沿（第一行格子顶边之上）算缝隙，表里更深处才不管', () => {
-    expect(milkdownEntry).toContain("const firstCell = t.querySelector('th,td');");
-    expect(milkdownEntry).toContain('if (fr && clientY < fr.top)');
+  // 第六轮改了边界：首格矩形顶边 362.98，第一行文字顶边 400.98，差 38px；
+  // 表顶边沿和表顶内侧 1/2px 的点几何上已进首格矩形、人眼看着是缝隙。
+  // 边界改用第一行文字的顶边（firstRowTextTop），首格矩形顶边只当拿不到
+  // 文字顶边时的退路。
+  it('表顶边沿（第一行文字顶边之上）算缝隙，表里更深处才不管', () => {
+    expect(milkdownEntry).toContain('firstRowTextTop(t)');
+    expect(milkdownEntry).toContain('const topEdge = textTop != null ? textTop : (fr ? fr.top : null);');
+    expect(milkdownEntry).toContain('if (topEdge != null && clientY < topEdge)');
   });
 
   it('fixTableLeak 兜底和 focusAt 也用 pointOnRealCell，不再用 closest(table)', () => {

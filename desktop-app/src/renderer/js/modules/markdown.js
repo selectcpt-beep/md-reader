@@ -286,6 +286,9 @@ class MarkdownParser {
     text = text.replace(/^#{1,6}\s+/gm, '');
     text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
     text = text.replace(/[*_~`]/g, '');
+    // 空段落在 md 里序列化成 <br />，里面的 br 会被下面 /[a-zA-Z]+/ 当成
+    // 一个英文单词；只双击一下缝隙（插了空段落）字数就多 1。换行标签不算字。
+    text = text.replace(/<br\s*\/?>/gi, '');
     const chineseChars = (text.match(/[一-龥]/g) || []).length;
     const englishWords = (text.match(/[a-zA-Z]+/g) || []).length;
     return chineseChars + englishWords;
