@@ -14,6 +14,9 @@ declare const liveEditor: {
   isDirty: () => boolean;
   canUse: () => boolean;
   getSession: () => unknown;
+  canDiscardChanges: () => boolean;
+  discardUnsavedChanges: () => boolean;
+  revertToOriginal: () => Promise<boolean>;
 };
 declare const markdownParser: any;
 declare const toc: any;

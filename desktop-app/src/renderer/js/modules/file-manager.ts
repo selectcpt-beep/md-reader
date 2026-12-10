@@ -7,6 +7,10 @@ interface LocalFile {
   absPath?: string;
   size: number;
   content?: string | null;
+  // 打开时的原文快照（文件选择/读盘时记下，编辑只改 content，永不动它）。
+  // “放弃更改，回到原文”和“重新打开覆盖已编辑副本”都靠它；没有它就没法把
+  // 改乱的正文变回去——浏览器里没有磁盘可重读，这是唯一的原文。
+  originalContent?: string | null;
   readProgress: number;
   lastModified?: number;
   lastOpened?: number;
@@ -115,6 +119,7 @@ class FileManager {
           size: file.size,
           lastModified: file.lastModified,
           content,
+          originalContent: content,
           readProgress: storage.getProgress(file.webkitRelativePath || file.name),
           lastOpened: 0,
         });
@@ -410,6 +415,23 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const file = this.files[index];
     if (!file) return;
 
+    // 重新打开当前这份文件、且有未保存的更改：先问一句。点了“确定”就放弃更改、
+    // 回到打开时的原文（destroy 时不会再把改动悄悄存回去）；点了“取消”就停住。
+    // 切到别的文件不走这里（切走时 destroy 会先悄悄保存，不丢改动）。
+    if (
+      this.currentFile &&
+      this.storageKey(this.currentFile) === this.storageKey(file) &&
+      typeof liveEditor !== 'undefined' &&
+      typeof liveEditor.canDiscardChanges === 'function' &&
+      liveEditor.canDiscardChanges()
+    ) {
+      const ok = confirm('这份文件有未保存的更改。重新打开会放弃更改、回到打开时的原文，继续吗？');
+      if (!ok) return;
+      if (typeof liveEditor.discardUnsavedChanges === 'function') {
+        liveEditor.discardUnsavedChanges();
+      }
+    }
+
     // 切文件前先记下上一篇滚动位置，避免新文档落到文末空白
     if (typeof ui !== 'undefined' && typeof ui.captureTabScroll === 'function') {
       ui.captureTabScroll();
@@ -421,6 +443,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       try {
         const { content, size } = await window.api.fs.readFile(file.absPath);
         file.content = content;
+        if (file.originalContent == null) file.originalContent = content;
         file.size = size;
       } catch (e) {
         console.error('[FileManager] 读取文件失败', e);
@@ -593,6 +616,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       absPath: item.absPath,
       size: item.size || item.content.length,
       content: item.content,
+      originalContent: item.originalContent ?? item.content,
       readProgress: item.readProgress || 0,
       lastOpened: 0,
     };
@@ -636,6 +660,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         absPath,
         size,
         content,
+        originalContent: content,
         readProgress: storage.getProgress(absPath),
         lastOpened: 0,
       };
@@ -714,6 +739,9 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         absPath: f.absPath || null,
         size: f.size || (f.content ? f.content.length : 0),
         content: f.content ?? null,
+        // 原文快照一起存：刷新后“放弃更改”还能回到原文；老会话没有这项时
+        // toLocal 会用 content 兜底（可能是改过的，见 toLocal 注释）
+        originalContent: f.originalContent ?? null,
         readProgress: storage.getProgress(key) || f.readProgress || 0,
         lastOpened: f.lastOpened || 0,
         scrollTop: (this.currentFile && this.storageKey(this.currentFile) === key) ? scrollTop : (ui?._tabScroll?.[key] || 0),
@@ -748,6 +776,10 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       absPath: item.absPath || undefined,
       size: item.size || (item.content ? item.content.length : 0),
       content: item.content ?? null,
+      // 老会话里没有 originalContent 时用 content 兜底：刷新前没改过就是原文，
+      // 改过的话兜底的是改过的版本（“放弃更改”在这种会话里回不到真正的原文，
+      // 但新会话一律有快照，不会再有这个问题）
+      originalContent: item.originalContent ?? item.content ?? null,
       readProgress: item.readProgress || storage.getProgress(item.absPath || item.path || item.key) || 0,
       lastOpened: item.lastOpened || Date.now(),
     });

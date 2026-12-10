@@ -23,7 +23,55 @@ export function shouldInterceptTripleClick(type, inside) {
   return type === 'tripleClick' && inside === -1;
 }
 
-// ---- emoji 短码（emoji-shortcode.js 用）----
+// ---- 标题清洗（目录用，toc / extractHeadings 共用逻辑的纯函数版）----
+// 把标题里的 Markdown 源码变成干净文字：去链接、图片/徽章、HTML 标签、
+// 强调符号、行尾 {#id}。只留文字，点目录跳转用的 id 也从干净文字算。
+export function cleanHeadingText(text) {
+  let t = (text || '').trim();
+  // 行尾 Pandoc 锚点 {#id}
+  t = t.replace(/\s*\{#[^}]+\}\s*$/, '');
+  // 图片/徽章 ![alt](url)：整段去掉（徽章没有文字可留）
+  t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
+  // 链接 [文字](url) / [文字][ref]：只留文字
+  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  t = t.replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1');
+  // 自链接 <https://...>：留网址；其余 HTML 标签去掉
+  t = t.replace(/<(https?:[^>\s]+)>/g, '$1');
+  t = t.replace(/<[^>]+>/g, '');
+  // 行内代码、加粗、斜体、删除线：只留文字
+  t = t.replace(/`([^`]+)`/g, '$1');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '$1');
+  t = t.replace(/__([^_]+)__/g, '$1');
+  t = t.replace(/\*([^*]+)\*/g, '$1');
+  t = t.replace(/~~([^~]+)~~/g, '$1');
+  // 徽章去掉后常剩一个孤零零的分隔符 "·"：收尾
+  t = t.replace(/\s*·\s*$/, '');
+  t = t.replace(/\s{2,}/g, ' ').trim();
+  return t;
+}
+
+// ---- VitePress 容器：按“行”解析（vitepress-containers.js 与 marked 只读渲染共用）----
+// lines：容器所在段落按行切开的字符串（首行是 :::kind 标题行，末行是 :::）。
+// 返回 { kind, title, bodyLines, closeLineIndex }，不是容器返回 null。
+// 注意：不能对整段 textContent 用 ^...$ 匹配——真文档里围栏、标题、正文、收尾
+// 都在同一个段落里（行与行之间没有空行），整段匹配永远失败，这就是之前
+// :::info 原样印出来的原因。
+export function parseContainerLines(lines) {
+  if (!lines || lines.length < 2) return null;
+  const open = matchContainerOpen(lines[0]);
+  if (!open) return null;
+  // 收尾行：最后一行；允许末尾跟几个空行
+  let end = lines.length - 1;
+  while (end > 0 && (lines[end] || '').trim() === '') end--;
+  if (!isContainerClose(lines[end])) return null;
+  return {
+    kind: open.kind,
+    title: open.title,
+    bodyLines: lines.slice(1, end),
+    closeLineIndex: end,
+  };
+}
+
 // 常用 GitHub 短码（先收常见的；没收到的短码保持原样显示，不乱猜）
 export const EMOJI_MAP = {
   '+1': '👍',
