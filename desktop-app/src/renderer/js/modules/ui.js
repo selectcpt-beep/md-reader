@@ -255,12 +255,18 @@ class UI {
       if (!e.target.files.length) return;
       // 打开刚选中的文件，不要落到列表第 0 项（列表里可能已有更早打开的文档）
       const loaded = await fileManager.loadFiles(e.target.files);
-      if (loaded.length) await fileManager.openLocalFile(loaded[0]);
+      if (loaded.length) {
+        // 一次选多个文件：每个都进标签栏（之前只给第一个建标签，其余只进最近打开）
+        // 先把标签都建好，再打开第一个；openLocalFile 会把当前标签切回第一个
+        loaded.forEach((f) => this.tabs.addOrActivateTab(f));
+        await fileManager.openLocalFile(loaded[0]);
+      }
       e.target.value = '';
     });
 
     document.getElementById('folder-input')?.addEventListener('change', async (e) => {
       if (!e.target.files.length) return;
+      // 文件夹是用来浏览文件树的，只打开第一个；整文件夹每个文件都建标签会淹没标签栏
       const loaded = await fileManager.loadFiles(e.target.files);
       if (loaded.length) await fileManager.openLocalFile(loaded[0]);
       e.target.value = '';
@@ -538,7 +544,11 @@ class UI {
       if (!e.dataTransfer.files.length) return;
       // 拖进来的文件也打开这一批里的第一份，而不是总打开列表第 0 项
       const loaded = await fileManager.loadFiles(e.dataTransfer.files);
-      if (loaded.length) await fileManager.openLocalFile(loaded[0]);
+      if (loaded.length) {
+        // 一次拖多个文件：每个都进标签栏，再打开第一个
+        loaded.forEach((f) => this.tabs.addOrActivateTab(f));
+        await fileManager.openLocalFile(loaded[0]);
+      }
     });
   }
 
@@ -936,7 +946,9 @@ class UI {
   }
 
   handleScroll(el) {
-    this.updateReadProgress(toc.updateFromScroll(el));
+    // 恢复期间不重算进度：内容可能还没排完版，算出的 0 会盖掉已存的好进度；
+    // 位置保存、会话保存照常跑
+    if (!this._restoring) this.updateReadProgress(toc.updateFromScroll(el));
     this.savePosition(el);
     this.captureTabScroll();
     if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
@@ -1000,11 +1012,24 @@ class UI {
 
   restorePosition(file) {
     if (!file) return;
+    // 会话恢复时多个 openFile 会排队 rAF；轮到旧文件时当前文件已换了，跳过，
+    // 否则会把上一篇的位置套到当前正文上，还把算错的进度存到当前文件
+    if (fileManager.currentFile && fileManager.storageKey(fileManager.currentFile) !== fileManager.storageKey(file)) return;
     const pane = document.getElementById('reader-source');
     if (!pane) return;
+    // 恢复时只显示已存进度、不重算存盘：内容还没排完版时 scrollHeight≈clientHeight，
+    // updateFromScroll 会算出 0，存回去就把好进度盖掉了；等用户滚动时再正常重算
+    const savedProgress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
+    const showSaved = () => {
+      document.getElementById('read-progress').textContent = `${savedProgress}%`;
+      if (fileManager.currentFile) fileManager.currentFile.readProgress = savedProgress;
+    };
+    // 恢复动作本身会触发滚动事件，600ms 内忽略进度重算
+    this._restoring = true;
+    setTimeout(() => { this._restoring = false; }, 600);
     // 优先用本标签记下的滚动位置，避免新开文档继承上一篇的文末空白
     if (this.restoreTabScroll(file)) {
-      this.updateReadProgress(toc.updateFromScroll(pane));
+      showSaved();
       return;
     }
     const pos = storage.getPosition(file.absPath || file.path);
@@ -1015,19 +1040,19 @@ class UI {
         const paneRect = pane.getBoundingClientRect();
         const elRect = target.getBoundingClientRect();
         pane.scrollTop += (elRect.top - paneRect.top) - (pos.offset || 0);
-        this.updateReadProgress(toc.updateFromScroll(pane));
+        showSaved();
         return;
       }
     }
     // 回退：按百分比
-    const progress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
+    const progress = savedProgress;
     if (progress > 0) {
       const scrollable = pane.scrollHeight - pane.clientHeight;
       if (scrollable > 0) pane.scrollTop = Math.round(scrollable * progress / 100);
     } else {
       pane.scrollTop = 0;
     }
-    this.updateReadProgress(toc.updateFromScroll(pane));
+    showSaved();
   }
 
   handleSearch(query) {

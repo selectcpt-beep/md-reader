@@ -104,6 +104,34 @@ function activeTextblockPos(state) {
 function buildDecorations(doc, sourcePos) {
   const decos = [];
   doc.descendants((node, pos) => {
+    // 独立的 html 节点（块级 HTML 没包进段落时，直接挂在 doc/引用块/列表下）：
+    // 文本块那条路够不着它，单独给它一个预览；源码 span 藏起，预览 widget 显示渲染结果。
+    // 注意：独立节点目前不支持“点进源码改”（光标会落到节点旁），要改源码时在只读渲染里看原文。
+    if (node.type.name === 'html') {
+      const safe = sanitize(node.attrs.value || '');
+      if (safe == null) return false;
+      decos.push(
+        Decoration.node(pos, pos + node.nodeSize, { class: 'md-html-node-hidden' })
+      );
+      decos.push(
+        Decoration.widget(
+          pos,
+          () => {
+            const el = document.createElement('span');
+            el.className = 'md-html-preview';
+            el.setAttribute('contenteditable', 'false');
+            el.innerHTML = safe;
+            return el;
+          },
+          {
+            side: -1,
+            ignoreSelection: true,
+            key: `md-html-node:${safe}`,
+          }
+        )
+      );
+      return false;
+    }
     if (!node.isTextblock) return true;
     if (node.type.spec.code) return false;
     if (!blockHasHtml(node)) return false;

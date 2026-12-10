@@ -1078,6 +1078,11 @@ body:not(.has-file) .status-bar { display: none; }
   border: 1px solid var(--border-color);
   pointer-events: none;
 }
+/* 滑到最右就没更多列了，提示收起 */
+.ProseMirror .tableWrapper.is-scrollable.is-at-end::after,
+.milkdown .milkdown-table-block.is-scrollable.is-at-end::after {
+  display: none;
+}
 
 .markdown-body img,
 .md-html-preview img,
@@ -1125,6 +1130,10 @@ body[data-font-size="18"] .ProseMirror .md-html-rendered:not(.md-html-source) > 
 body[data-line-height="tight"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { line-height: 1.5; }
 body[data-line-height="loose"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { line-height: 1.9; }
 .ProseMirror .md-html-rendered.md-html-source > .md-html-preview {
+  display: none;
+}
+/* 独立 html 节点（没包进段落的块级 HTML）：源码 span 直接藏起，只留预览 widget */
+.ProseMirror .md-html-node-hidden {
   display: none;
 }
 
@@ -2034,10 +2043,10 @@ body.theme-dark .toolbar-save-btn {
   /* 实际上把保存和主题提到与左侧同一视觉行：用负 margin 不够稳，改成 grid */
   .toolbar {
     display: grid;
-    grid-template-columns: auto 1fr auto auto;
+    grid-template-columns: auto 1fr auto auto auto;
     grid-template-areas:
-      "menu file save theme"
-      "search search search search";
+      "menu file save more theme"
+      "search search search search search";
     align-items: center;
   }
   .toolbar-left {
@@ -2051,7 +2060,8 @@ body.theme-dark .toolbar-save-btn {
   .toolbar-right .toolbar-save-btn { grid-area: save; }
   .toolbar-right .theme-toggle { grid-area: theme; }
   .toolbar-right .search-box { grid-area: search; width: 100%; min-width: 0; }
-  .toolbar-right .toolbar-more-wrap { display: none; }
+  /* 「⋯」菜单窄屏也要留着：样式、键位、护眼、跟随系统都收在这里 */
+  .toolbar-right .toolbar-more-wrap { grid-area: more; }
   .toolbar-divider {
     display: none;
   }
@@ -2059,17 +2069,13 @@ body.theme-dark .toolbar-save-btn {
     flex-shrink: 0;
   }
 
-  /* 阅读样式 popover / 快捷键按钮在窄屏隐藏，腾出空间 */
-  .reading-popover-wrap,
-  #shortcuts-btn {
+  /* 窄屏顶栏只留「保存」：顶栏的样式按钮收到「⋯」菜单里（键位已在别处藏起），
+     否则保存和样式都落在 save 格会重叠；菜单里的快捷键/阅读样式入口要留着 */
+  #reading-toolbar-btn {
     display: none;
   }
 
-  /* 主题切换只保留浅色/深色 */
-  .theme-btn[data-theme="sepia"],
-  .theme-btn[data-theme="auto"] {
-    display: none;
-  }
+  /* 护眼/跟随系统在「⋯」菜单里，窄屏也保留入口（顶栏主题切换本身只有浅色/深色） */
 
   .search-box {
     min-width: 0;
@@ -2538,6 +2544,74 @@ body.is-dirty .mobile-save-btn {
   line-height: 1.4;
   color: var(--text-primary);
   letter-spacing: normal;
+}
+
+/* VitePress 容器 :::info / :::tip 等：装饰层，不改原文。
+   围栏行（开头/收尾）压成 0 高不占地方；标题 widget 与中间行拼成一个整盒 */
+.ProseMirror .md-container-fence {
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 0;
+}
+.ProseMirror .md-container-fence-hidden {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+  letter-spacing: -0.5em;
+  speak: never;
+}
+.ProseMirror .md-container,
+.milkdown .md-container {
+  border: 1px solid var(--border-color);
+  border-left-width: 4px;
+  border-top: none;
+  border-bottom: none;
+  border-radius: 0;
+  padding: 4px 14px;
+  margin: 0;
+  background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
+}
+.ProseMirror .md-container-first { padding-top: 10px; }
+.ProseMirror .md-container-last {
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0 0 10px 10px;
+  padding-bottom: 10px;
+}
+.ProseMirror .md-container-info { border-left-color: #3b82f6; }
+.ProseMirror .md-container-tip { border-left-color: #22c55e; }
+.ProseMirror .md-container-warning { border-left-color: #f59e0b; }
+.ProseMirror .md-container-danger { border-left-color: #ef4444; }
+.ProseMirror .md-container-details { border-left-color: #a855f7; }
+.ProseMirror .md-container-title {
+  display: block;
+  margin: 0;
+  padding: 10px 14px 0;
+  font-weight: 700;
+  font-size: 0.95em;
+  line-height: 1.4;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
+  border: 1px solid var(--border-color);
+  border-left-width: 4px;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+}
+.ProseMirror .md-container-title-alone {
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding-bottom: 10px;
+}
+
+/* emoji 短码 :+1: 等：藏起短码字，原位显示表情 */
+.ProseMirror .md-emoji-hidden {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+  letter-spacing: -0.5em;
+  speak: never;
+}
+.ProseMirror .md-emoji {
+  font-style: normal;
 }
 
 /* 标题锚点 {#id}：阅读时藏起，保存仍在原文 */

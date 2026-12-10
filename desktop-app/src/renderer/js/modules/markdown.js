@@ -69,8 +69,9 @@ class MarkdownParser {
   }
 
   // 提取 YAML frontmatter
+  // 定界行允许行尾空格、Windows 换行（\r\n）；文件头允许 BOM
   extractFrontmatter(markdown) {
-    const match = markdown.match(/^---\n([\s\S]*?)\n---/);
+    const match = markdown.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
     if (!match) return null;
 
     // 优先用 js-yaml，失败再回退自制解析
@@ -103,9 +104,10 @@ class MarkdownParser {
     }
   }
 
-  // 移除 frontmatter
+  // 移除 frontmatter（与 extractFrontmatter 同一套定界规则：BOM、\r\n、行尾空格）
   removeFrontmatter(markdown) {
-    return markdown.replace(/^---\n[\s\S]*?\n---\n?/, '');
+    if (typeof markdown !== 'string') return markdown;
+    return markdown.replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
   }
 
   // 统计字数

@@ -7,6 +7,9 @@
   let tocTimer = null;
   let lastTocSignature = null;
   const TOC_DEBOUNCE_MS = 200;
+  // 表格横滚提示的重算监听（窗口尺寸/滚动时都重算），切换文件时清理
+  let tableRecalcRaf = null;
+  let tableRecalcHandlers = null;
 
 
   function markScrollableTables(root) {
@@ -16,6 +19,19 @@
       if (!table) return;
       const scrollable = wrap.scrollWidth > wrap.clientWidth + 2 || table.scrollWidth > wrap.clientWidth + 2;
       wrap.classList.toggle('is-scrollable', scrollable);
+      // 滑到最右就没更多列了，提示可以收起（滚动时重算才有意义）
+      const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2;
+      wrap.classList.toggle('is-at-end', scrollable && atEnd);
+    });
+  }
+
+  // 节流重算：resize/scroll 很频繁，一帧里最多算一次
+  function scheduleTableRecalc() {
+    if (tableRecalcRaf) return;
+    tableRecalcRaf = requestAnimationFrame(() => {
+      tableRecalcRaf = null;
+      const root = document.getElementById('milkdown-root');
+      if (root) markScrollableTables(root);
     });
   }
 
@@ -71,6 +87,18 @@
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
+    }
+    // 表格重算监听先撤掉
+    if (tableRecalcHandlers) {
+      window.removeEventListener('resize', tableRecalcHandlers.onTableResize);
+      if (tableRecalcHandlers.host) {
+        tableRecalcHandlers.host.removeEventListener('scroll', tableRecalcHandlers.onTableScroll, true);
+      }
+      tableRecalcHandlers = null;
+    }
+    if (tableRecalcRaf) {
+      cancelAnimationFrame(tableRecalcRaf);
+      tableRecalcRaf = null;
     }
     // 切换文件、清空、关闭前，把还没写回磁盘的改动先存上
     if (dirty) {
@@ -229,13 +257,18 @@
     // 双击正文进入编辑；保存后可再回到只读
     if (!host._mdEditBound) {
       host._mdEditBound = true;
-      host.addEventListener('dblclick', () => {
+      host.addEventListener('dblclick', (e) => {
         if (!session || !session.instance) return;
         if (session.editing) return;
         session.editing = true;
         document.body.classList.remove('is-readonly');
         session.instance.setReadonly(false);
-        try { session.instance /* focus handled by milkdown */ } catch (_) {}
+        // 双击进编辑后，把光标放到双击的位置（之前只切了只读状态，没定位）
+        try {
+          if (typeof session.instance.focusAt === 'function') {
+            session.instance.focusAt(e.clientX, e.clientY);
+          }
+        } catch (_) {}
         if (typeof toast !== 'undefined') toast.info('已进入编辑');
       });
     }
@@ -266,6 +299,12 @@
     }
     requestAnimationFrame(() => markScrollableTables(host));
     setTimeout(() => markScrollableTables(host), 300);
+    // 表格横滚提示：窗口尺寸变了、内容滚动了都重算（之前只在打开/标题变时算一次）
+    const onTableResize = () => scheduleTableRecalc();
+    const onTableScroll = () => scheduleTableRecalc();
+    window.addEventListener('resize', onTableResize);
+    host.addEventListener('scroll', onTableScroll, true);
+    tableRecalcHandlers = { onTableResize, onTableScroll, host };
     return true;
   }
 
