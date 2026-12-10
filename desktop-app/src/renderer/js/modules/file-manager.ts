@@ -175,7 +175,7 @@ class FileManager {
           : `<button class="file-remove" data-remove="${node.index}" title="从列表移除" aria-label="从列表移除">${Icons.x({ size: 14 })}</button>`;
         return `<div class="file-row${active}${isRecent ? ' is-recent' : ''}" style="padding-left:${depth * 14 + 6}px">
           <button class="file-item${active}" data-index="${node.index}">
-            ${Icons.fileText()}<span class="truncate">${Utils.escapeHtml(node.name)}${isRecent ? ' <span class="recent-badge">🕒</span>' : ''}</span>
+            ${Icons.fileText()}<span class="truncate">${Utils.escapeHtml(node.name)}</span>
           </button>
           ${removeBtn}
         </div>`;
@@ -183,6 +183,13 @@ class FileManager {
       const open = expanded[node.path] !== false;
       const chevron = open ? Icons.chevronDown() : Icons.chevronRight();
       const childHtml = open ? (node.children || []).map((c) => renderNode(c, depth + 1)).join('') : '';
+      const isRecentGroup = node.path === '__recent__';
+      if (isRecentGroup) {
+        return `<div class="dir-node recent-group" data-dir-path="${Utils.escapeHtml(node.path)}">
+        <div class="recent-group-label">${Utils.escapeHtml(node.name)}</div>
+        <div class="dir-children">${(node.children || []).map((c) => renderNode(c, depth + 1)).join('')}</div>
+      </div>`;
+      }
       return `<div class="dir-node" data-dir-path="${Utils.escapeHtml(node.path)}">
         <button class="dir-item" data-dir="${Utils.escapeHtml(node.path)}" style="padding-left:${depth * 14 + 6}px">
           <span class="dir-chevron">${chevron}</span>
@@ -313,7 +320,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       .slice(0, 15);
 
     if (recentFiles.length) {
-      const recentDir = { type: 'dir', name: '🕒 最近打开', path: '__recent__', children: [] as any[] };
+      const recentDir = { type: 'dir', name: '最近打开', path: '__recent__', children: [] as any[] };
       recentFiles.forEach((f, i) => {
         recentDir.children.push({ type: 'file', name: f.name, path: f.path, index: files.indexOf(f), isRecent: true });
       });

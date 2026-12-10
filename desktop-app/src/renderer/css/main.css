@@ -2154,3 +2154,15 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   color: rgba(243, 241, 238, 0.55);
   font-size: 13px;
 }
+
+/* 左侧文件树对齐预览稿：最近打开只是一行灰字，标签和文件名前面不放图标 */
+.sidebar .tab-btn [data-icon],
+.sidebar .file-item > svg,
+.sidebar .file-item > [data-icon] {
+  display: none;
+}
+.recent-group-label {
+  padding: 10px 8px 4px 8px;
+  color: rgba(183, 179, 173, 0.9);
+  font-size: 12px;
+}
