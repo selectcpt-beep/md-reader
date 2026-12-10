@@ -20,21 +20,49 @@ class MarkdownParser {
     const lines = markdown.split('\n');
     let inCodeBlock = false;
 
-    lines.forEach((line) => {
-      if (line.startsWith('```')) { inCodeBlock = !inCodeBlock; return; }
-      if (inCodeBlock) return;
+    const push = (level, text) => {
+      const clean = text.trim();
+      if (!clean) return;
+      headings.push({
+        level,
+        text: clean,
+        id: Utils.slugify(clean),
+      });
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.trim().startsWith('```')) { inCodeBlock = !inCodeBlock; continue; }
+      if (inCodeBlock) continue;
+
+      // 引用块里的标题，Milkdown 也会画成标题，目录要一起收
+      const quoted = line.match(/^>\s*(#{1,6})\s+(.+)$/);
+      if (quoted) {
+        push(quoted[1].length, quoted[2]);
+        continue;
+      }
 
       const match = line.match(/^(#{1,6})\s+(.+)$/);
       if (match) {
-        const level = match[1].length;
-        const text = match[2].trim();
-        headings.push({
-          level,
-          text,
-          id: Utils.slugify(text),
-        });
+        push(match[1].length, match[2]);
+        continue;
       }
-    });
+
+      // 下划线式标题：上一行是文字，下一行是 === 或 ---
+      const next = lines[i + 1];
+      if (next && line.trim() && !line.trim().startsWith('#') && !line.trim().startsWith('>')) {
+        if (/^=+\s*$/.test(next.trim())) {
+          push(1, line);
+          i += 1;
+          continue;
+        }
+        if (/^-+\s*$/.test(next.trim()) && next.trim().length >= 3) {
+          push(2, line);
+          i += 1;
+          continue;
+        }
+      }
+    }
 
     return headings;
   }
