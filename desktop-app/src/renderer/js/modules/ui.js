@@ -295,7 +295,11 @@ class UI {
 
     // 侧边栏/元数据
     document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
-    document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
+    document.getElementById('toggle-meta').addEventListener('click', () => {
+      const panel = document.getElementById('meta-panel');
+      panel.classList.toggle('hidden');
+      this.metaPanelClosedByUser = panel.classList.contains('hidden');
+    });
     document.getElementById('save-file-btn')?.addEventListener('click', () => {
       if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
     });
@@ -397,7 +401,11 @@ class UI {
         break;
       case 'm':
         e.preventDefault();
-        document.getElementById('meta-panel').classList.toggle('hidden');
+        {
+          const panel = document.getElementById('meta-panel');
+          panel.classList.toggle('hidden');
+          this.metaPanelClosedByUser = panel.classList.contains('hidden');
+        }
         break;
       case '1': case '2': case '3': case '4': {
         e.preventDefault();
@@ -711,18 +719,14 @@ class UI {
     }
 
     if (docType === 'plain') {
-      // 普通 MD：右侧仅作"相关文件"导航，无相关文件时隐藏整面板
+      // 普通 MD：右侧是三块浮板里的「相关文件」。没有其他文件时也留着这一栏，保持预览稿的三栏。
       const html = this.renderRelatedFiles(file);
-      if (html) {
-        metaContent.innerHTML = html;
-        metaPanel.classList.remove('hidden');
-      } else {
-        metaPanel.classList.add('hidden');
-      }
+      metaContent.innerHTML = html || `<div class="related-files"><h3 class="related-title">相关文件</h3><p class="related-empty">没有其他文件</p></div>`;
+      if (!this.metaPanelClosedByUser) metaPanel.classList.remove('hidden');
     } else {
       // skill / agent / hook：右侧展示结构化详情卡（文件信息 / 属性 / 工作流）
       metaContent.innerHTML = skillParser.renderSkillCard(skill);
-      metaPanel.classList.remove('hidden');
+      if (!this.metaPanelClosedByUser) metaPanel.classList.remove('hidden');
     }
 
     // skill 顶部概览卡

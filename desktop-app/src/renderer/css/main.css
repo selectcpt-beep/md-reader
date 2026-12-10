@@ -2148,3 +2148,9 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   height: 75vh;
   pointer-events: none;
 }
+
+.related-empty {
+  margin: 8px 0 0;
+  color: rgba(243, 241, 238, 0.55);
+  font-size: 13px;
+}
