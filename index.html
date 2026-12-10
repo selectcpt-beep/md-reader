@@ -29,15 +29,15 @@
       --accent-color: #3b82f6;
       --accent-hover: #2563eb;
       /* 黑色毛玻璃：对齐预览稿 dark-frosted-glass.html */
-      --stage-bg: #070708;
-      --glass-panel-bg: rgba(12, 12, 14, 0.38);
-      --glass-panel-dense: rgba(6, 6, 8, 0.55);
-      --glass-popup-bg: rgba(10, 10, 12, 0.58);
-      --glass-border: rgba(255, 255, 255, 0.16);
-      --glass-border-strong: rgba(255, 255, 255, 0.18);
-      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      --glass-text: #f3f1ee;
-      --glass-text-muted: #b7b3ad;
+      --stage-bg: #e8eaef;
+      --glass-panel-bg: rgba(255, 255, 255, 0.72);
+      --glass-panel-dense: rgba(255, 255, 255, 0.88);
+      --glass-popup-bg: rgba(255, 255, 255, 0.92);
+      --glass-border: rgba(15, 23, 42, 0.10);
+      --glass-border-strong: rgba(15, 23, 42, 0.14);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      --glass-text: #111827;
+      --glass-text-muted: #6b7280;
       --glass-blur: 36px;
       --glass-blur-strong: 40px;
       --glass-saturate: 110%;
@@ -63,9 +63,15 @@
       --reader-bg: #121214;
       --reader-surface: rgba(18, 18, 20, 0.92);
       --reader-text: #eceae6;
+      --stage-bg: #070708;
       --glass-panel-bg: rgba(12, 12, 14, 0.38);
       --glass-panel-dense: rgba(6, 6, 8, 0.55);
       --glass-popup-bg: rgba(10, 10, 12, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-border-strong: rgba(255, 255, 255, 0.18);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      --glass-text: #f3f1ee;
+      --glass-text-muted: #b7b3ad;
     }
 
     .theme-sepia {
@@ -147,6 +153,8 @@
           </div>
 
           <button id="save-file-btn" class="toolbar-save-btn" type="button" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
+          <button id="reading-toolbar-btn" class="toolbar-save-btn" type="button" aria-label="阅读样式" title="阅读样式">样式</button>
+          <button id="shortcuts-toolbar-btn" class="toolbar-save-btn toolbar-shortcuts-btn" type="button" aria-label="快捷键" title="快捷键 ?">键位</button>
 
           <div class="toolbar-more-wrap">
             <button id="toolbar-more-btn" class="icon-btn" aria-label="更多" title="更多" aria-expanded="false">⋯</button>
@@ -157,6 +165,13 @@
               <button id="reading-btn" class="toolbar-more-item" aria-label="阅读样式" title="阅读样式">阅读样式</button>
             </div>
             <div id="reading-popover" class="reading-popover hidden">
+              <div class="reading-row">
+                <span class="reading-label">主题</span>
+                <div class="seg reading-theme-seg">
+                  <button type="button" class="theme-btn" data-theme="sepia">护眼</button>
+                  <button type="button" class="theme-btn" data-theme="auto">跟随</button>
+                </div>
+              </div>
               <div class="reading-row">
                 <span class="reading-label">字号</span>
                 <div class="seg" data-seg="font-size">

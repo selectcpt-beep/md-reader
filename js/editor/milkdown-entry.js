@@ -3,10 +3,12 @@ import { Crepe } from '@milkdown/crepe';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/classic-dark.css';
 import { htmlPreviewPlugin } from './html-preview.js';
+import { githubAlertsPlugin } from './github-alerts.js';
+import { headingAnchorsPlugin } from './heading-anchors.js';
 /**
  * @param {HTMLElement} root
  * @param {string} markdown
- * @param {{ onChange?: (md: string) => void }} [opts]
+ * @param {{ onChange?: (md: string) => void, readonly?: boolean }} [opts]
  */
 async function mount(root, markdown, opts = {}) {
     if (!root)
@@ -21,9 +23,26 @@ async function mount(root, markdown, opts = {}) {
             [Crepe.Feature.AI]: false,
             [Crepe.Feature.Latex]: false,
         },
+        featureConfigs: {
+            [Crepe.Feature.CodeMirror]: {
+                copyText: '复制',
+                onCopy: () => {
+                    if (typeof window !== 'undefined' && window.toast && typeof window.toast.success === 'function') {
+                        window.toast.success('已复制');
+                    }
+                    else if (typeof toast !== 'undefined' && toast.success) {
+                        toast.success('已复制');
+                    }
+                },
+            },
+        },
     });
     // 文档里的 HTML 按 HTML 显示（净化后），不再露出源码
     crepe.editor.use(htmlPreviewPlugin);
+    // GitHub > [!NOTE] 提示块
+    crepe.editor.use(githubAlertsPlugin);
+    // 标题里的 {#id} 锚点后缀藏起
+    crepe.editor.use(headingAnchorsPlugin);
     if (typeof opts.onChange === 'function') {
         crepe.on((listener) => {
             listener.markdownUpdated((_ctx, md) => {
@@ -32,6 +51,10 @@ async function mount(root, markdown, opts = {}) {
         });
     }
     await crepe.create();
+    // 默认只读：点按不会把字打进正文；双击再进编辑（见 live-editor）
+    const startReadonly = opts.readonly !== false;
+    if (startReadonly)
+        crepe.setReadonly(true);
     return {
         getMarkdown: () => crepe.getMarkdown(),
         setMarkdown: (md) => {

@@ -74,7 +74,8 @@ function sanitize(html) {
     if (!purify || typeof purify.sanitize !== 'function')
         return null;
     return purify.sanitize(html, {
-        ADD_ATTR: ['target', 'align'],
+        ADD_TAGS: ['picture', 'source', 'figure', 'figcaption', 'sub', 'sup', 'ins', 'del', 'kbd', 'mark', 'section', 'aside'],
+        ADD_ATTR: ['target', 'align', 'width', 'height', 'loading', 'decoding', 'srcset', 'sizes', 'media', 'type'],
         FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'style', 'base', 'meta', 'link'],
     });
 }
@@ -107,7 +108,9 @@ function buildDecorations(doc, sourcePos) {
             return false;
         if (!blockHasHtml(node))
             return false;
-        const raw = inlineContentToHtml(node);
+        let raw = inlineContentToHtml(node);
+        // 若这段是 GitHub 提示块开头，预览里去掉 [!NOTE] 前缀，交给提示块装饰显示标题
+        raw = raw.replace(/^\[!((?:NOTE|TIP|IMPORTANT|WARNING|CAUTION))\]\s*(?:<br\s*\/?>|\n)?/i, '');
         const safe = sanitize(raw);
         if (safe == null)
             return false;
