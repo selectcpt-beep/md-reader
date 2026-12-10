@@ -51,9 +51,9 @@ body {
   line-height: 1.6;
   color: var(--text-primary);
   background:
-    radial-gradient(760px 640px at 8% 20%, rgba(255, 255, 255, 0.18), transparent 64%),
-    radial-gradient(720px 560px at 94% 70%, rgba(255, 255, 255, 0.12), transparent 62%),
-    radial-gradient(520px 360px at 60% 30%, rgba(220, 220, 225, 0.05), transparent 70%),
+    radial-gradient(760px 640px at 8% 20%, rgba(255, 255, 255, 0.24), transparent 64%),
+    radial-gradient(720px 560px at 94% 70%, rgba(255, 255, 255, 0.16), transparent 62%),
+    radial-gradient(520px 360px at 60% 30%, rgba(140, 160, 220, 0.07), transparent 70%),
     var(--stage-bg, #070708);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -101,7 +101,7 @@ body:not(.theme-dark) .zoom-menu {
 body.theme-dark .sidebar,
 body.theme-dark .meta-panel,
 body.theme-dark .glass-panel {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(0, 0, 0, 0.06));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01) 45%, rgba(0, 0, 0, 0.10));
 }
 
 /* 侧边栏 */
@@ -1061,6 +1061,8 @@ body:not(.has-file) .status-bar { display: none; }
 /* Markdown 内容样式 */
 .markdown-body {
   color: var(--text-primary);
+  /* 长链接、长单词在栏宽处断行，不撑宽整篇（之前没有这条，125% 时长链接直接出界） */
+  overflow-wrap: break-word;
 }
 
 .markdown-body h1,
@@ -1180,6 +1182,17 @@ body:not(.has-file) .status-bar { display: none; }
   overflow-wrap: normal;
 }
 
+/* 只读渲染里的宽表格：不让表格按内容撑宽整篇（之前 width: max-content 把
+   .markdown-body 撑到 2281px，整页横滚、长链接和行内代码也跟着出界）。
+   表格自己在框里横滚，跟编辑器里的 .tableWrapper 一个做法。
+   （编辑器路径不动：表在 .tableWrapper 包壳里横滚，已经是好的。） */
+.markdown-body table {
+  display: block;
+  width: 100% !important;
+  max-width: 100%;
+  overflow-x: auto !important;
+}
+
 .markdown-body th,
 .markdown-body td,
 .ProseMirror th,
@@ -1262,6 +1275,16 @@ body:not(.has-file) .status-bar { display: none; }
   font-size: 12px;
   line-height: 1.3;
   color: var(--text-secondary);
+}
+
+/* 破图占位：解析不到的相对图片换成小灰盒（220x64），不显示超大 alt 字 */
+.markdown-body img.img-broken,
+.milkdown img.img-broken {
+  max-width: 220px;
+  height: auto;
+  display: block;
+  margin: 8px 0;
+  border-radius: 8px;
 }
 
 /* 文档里的 HTML：Milkdown 把 HTML 画成源码文字。含 HTML 的段落/标题前面放净化后的预览，藏起源码；
@@ -2006,6 +2029,8 @@ body.theme-dark .toolbar-save-btn {
 
 /* ============================================================ */
 /* 黑色毛玻璃外壳内的文字与控件                                 */
+/* 注意：下面写死浅色的规则只在夜间生效（body.theme-dark 限定），
+   日间（羊皮纸/纯白）走变量，否则浅色字在浅底上看不见。         */
 /* ============================================================ */
 .sidebar .tab-btn,
 .sidebar .file-item,
@@ -2020,54 +2045,84 @@ body.theme-dark .toolbar-save-btn {
   color: var(--glass-text-muted);
   border-bottom-color: transparent;
 }
-.sidebar .tab-btn.active {
+body.theme-dark .sidebar .tab-btn.active {
   color: #ffffff;
   border-bottom-color: rgba(255, 255, 255, 0.55);
 }
-.sidebar .tab-bar {
+body.theme-dark .sidebar .tab-bar {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+body:not(.theme-dark) .sidebar .tab-bar {
+  border-bottom: 1px solid var(--border-color);
 }
 .sidebar .icon-btn,
 .meta-panel .icon-btn {
-  background: rgba(255, 255, 255, 0.06);
   color: var(--glass-text);
 }
-.sidebar .icon-btn:hover,
-.meta-panel .icon-btn:hover {
+body.theme-dark .sidebar .icon-btn,
+body.theme-dark .meta-panel .icon-btn {
+  background: rgba(255, 255, 255, 0.06);
+}
+body.theme-dark .sidebar .icon-btn:hover,
+body.theme-dark .meta-panel .icon-btn:hover {
   background: rgba(255, 255, 255, 0.12);
 }
-.sidebar .btn,
-.meta-panel .btn {
+body:not(.theme-dark) .sidebar .icon-btn:hover,
+body:not(.theme-dark) .meta-panel .icon-btn:hover {
+  background: var(--bg-tertiary);
+}
+body.theme-dark .sidebar .btn,
+body.theme-dark .meta-panel .btn {
   border-color: rgba(255, 255, 255, 0.12);
   color: #efece8;
   background: rgba(255, 255, 255, 0.04);
 }
-.sidebar .btn-primary {
+body.theme-dark .sidebar .btn-primary {
   background: rgba(255, 255, 255, 0.88);
   color: #161616;
   border-color: transparent;
 }
-.sidebar .btn-danger {
+body.theme-dark .sidebar .btn-danger {
   color: #e7a0a0;
   background: rgba(255, 255, 255, 0.04);
 }
-.sidebar .file-item:hover,
-.sidebar .dir-item:hover,
-.sidebar .toc-item:hover,
-.sidebar .history-item:hover {
+body.theme-dark .sidebar .file-item:hover,
+body.theme-dark .sidebar .dir-item:hover,
+body.theme-dark .sidebar .toc-item:hover,
+body.theme-dark .sidebar .history-item:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-.sidebar .file-item.active,
-.sidebar .file-item.selected {
+body:not(.theme-dark) .sidebar .file-item:hover,
+body:not(.theme-dark) .sidebar .dir-item:hover,
+body:not(.theme-dark) .sidebar .toc-item:hover,
+body:not(.theme-dark) .sidebar .history-item:hover {
+  background: var(--bg-tertiary);
+}
+body.theme-dark .sidebar .file-item.active,
+body.theme-dark .sidebar .file-item.selected {
   background: rgba(255, 255, 255, 0.08);
+}
+body:not(.theme-dark) .sidebar .file-item.active,
+body:not(.theme-dark) .sidebar .file-item.selected {
+  background: var(--bg-tertiary);
 }
 .toolbar {
   background: var(--reader-surface);
+}
+body.theme-dark .toolbar {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+body:not(.theme-dark) .toolbar {
+  border-bottom: 1px solid var(--border-color);
 }
 .status-bar {
   background: transparent;
+}
+body.theme-dark .status-bar {
   border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+body:not(.theme-dark) .status-bar {
+  border-top: 1px solid var(--border-color);
 }
 #cmdk .cmdk-card {
   background: var(--glass-popup-bg);
@@ -2076,9 +2131,13 @@ body.theme-dark .toolbar-save-btn {
   color: var(--glass-text);
   background: transparent;
 }
-.cmdk-item:hover,
-.cmdk-item.active {
+body.theme-dark .cmdk-item:hover,
+body.theme-dark .cmdk-item.active {
   background: rgba(255, 255, 255, 0.10);
+}
+body:not(.theme-dark) .cmdk-item:hover,
+body:not(.theme-dark) .cmdk-item.active {
+  background: var(--bg-tertiary);
 }
 
 /* ============================================================ */
@@ -2442,7 +2501,7 @@ body.theme-dark .toolbar-save-btn {
   color: var(--reader-text, var(--text-primary));
 }
 .toolbar .search-input::placeholder {
-  color: #9a968f;
+  color: var(--glass-text-muted);
 }
 body.theme-dark .toolbar .search-input {
   border-color: rgba(255, 255, 255, 0.12);
@@ -2475,13 +2534,22 @@ body.theme-dark .toolbar .search-input {
   color: var(--glass-text);
 }
 .meta-panel .meta-section h4 {
-  color: #aaa59e;
+  color: var(--glass-text-muted);
   font-weight: 400;
 }
-.meta-panel .related-list a {
+.meta-panel .related-list a:hover {
+  background: var(--bg-tertiary);
+}
+/* 写死的浅色只在夜间生效：日间 h4 回落到 var(--text-secondary)，
+   相关文件链接回落到 var(--text-primary)（带 !important 的那条通用规则），
+   都是深色字，看得清 */
+body.theme-dark .meta-panel .meta-section h4 {
+  color: #aaa59e;
+}
+body.theme-dark .meta-panel .related-list a {
   color: #ddd9d3 !important;
 }
-.meta-panel .related-list a:hover {
+body.theme-dark .meta-panel .related-list a:hover {
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -2649,7 +2717,7 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 }
 .recent-group-label {
   padding: 10px 8px 4px 8px;
-  color: rgba(183, 179, 173, 0.9);
+  color: var(--glass-text-muted);
   font-size: 12px;
 }
 
@@ -2774,7 +2842,7 @@ body.is-dirty .mobile-save-btn {
 .ProseMirror .md-container-title {
   display: block;
   margin: 0;
-  padding: 10px 14px 0;
+  padding: 10px 14px 8px;
   font-weight: 700;
   font-size: 0.95em;
   line-height: 1.4;
@@ -2784,6 +2852,45 @@ body.is-dirty .mobile-save-btn {
   border-left-width: 4px;
   border-bottom: none;
   border-radius: 10px 10px 0 0;
+}
+/* 种类徽章：标题前的 INFO / TIP / WARNING / DANGER / DETAILS 小标签。
+   没写标题时标题文字是空的，只显示徽章；写了标题时徽章在标题文字前面。 */
+.ProseMirror .md-container-title-inline::before,
+.ProseMirror .md-container-title::before,
+.markdown-body .md-container-title::before {
+  display: inline-block;
+  font-size: 0.72em;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+.ProseMirror .md-container-info .md-container-title-inline::before,
+.ProseMirror .md-container-title.md-container-info::before,
+.markdown-body .md-container-info > .md-container-title::before {
+  content: 'INFO'; color: #3b82f6; background: rgba(59, 130, 246, 0.12);
+}
+.ProseMirror .md-container-tip .md-container-title-inline::before,
+.ProseMirror .md-container-title.md-container-tip::before,
+.markdown-body .md-container-tip > .md-container-title::before {
+  content: 'TIP'; color: #22c55e; background: rgba(34, 197, 94, 0.12);
+}
+.ProseMirror .md-container-warning .md-container-title-inline::before,
+.ProseMirror .md-container-title.md-container-warning::before,
+.markdown-body .md-container-warning > .md-container-title::before {
+  content: 'WARNING'; color: #f59e0b; background: rgba(245, 158, 11, 0.12);
+}
+.ProseMirror .md-container-danger .md-container-title-inline::before,
+.ProseMirror .md-container-title.md-container-danger::before,
+.markdown-body .md-container-danger > .md-container-title::before {
+  content: 'DANGER'; color: #ef4444; background: rgba(239, 68, 68, 0.12);
+}
+.ProseMirror .md-container-details .md-container-title-inline::before,
+.ProseMirror .md-container-title.md-container-details::before,
+.markdown-body .md-container-details > .md-container-title::before {
+  content: 'DETAILS'; color: #a855f7; background: rgba(168, 85, 247, 0.12);
 }
 .ProseMirror .md-container-title-alone {
   border-bottom: 1px solid var(--border-color);
@@ -2799,7 +2906,7 @@ body.is-dirty .mobile-save-btn {
   font-size: 0.95em;
   line-height: 1.4;
   color: var(--text-primary);
-  padding: 6px 0 2px;
+  padding: 8px 0 8px;
 }
 /* 容器里标题行与正文之间、末行正文与收尾之间的换行：标题已按块级显示，
    这两个换行再留一个空行就太松了，藏起 */
@@ -2815,7 +2922,7 @@ body.is-dirty .mobile-save-btn {
   font-size: 0.95em;
   line-height: 1.4;
   color: var(--text-primary);
-  padding: 6px 0 2px;
+  padding: 8px 0 8px;
 }
 .markdown-body .md-container-body {
   display: block;

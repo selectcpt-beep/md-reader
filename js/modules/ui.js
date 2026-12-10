@@ -257,6 +257,16 @@ class UI {
         document.querySelectorAll('.tab-btn').forEach(btn => {
             btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
         });
+        // 破图占位：相对图片解析不到时，不让浏览器显示超大 alt 字。
+        // error 事件不冒泡，用捕获阶段在内容区统一接住。
+        document.getElementById('content-source')?.addEventListener('error', (e) => {
+            const img = e.target;
+            if (!img || img.tagName !== 'IMG')
+                return;
+            if (typeof fileManager !== 'undefined' && typeof fileManager.handleImageError === 'function') {
+                fileManager.handleImageError(img);
+            }
+        }, true);
         // 文件打开
         document.getElementById('open-file-btn').addEventListener('click', () => document.getElementById('file-input').click());
         document.getElementById('open-folder-btn').addEventListener('click', () => { void fileManager.pickAndLoadFolder(); });

@@ -24,18 +24,20 @@ function cleanHeadingText(text) {
 const CONTAINER_OPEN_RE = /^\s*::: *(info|tip|warning|danger|details)(?:[ \t]+(.*))?$/i;
 const CONTAINER_CLOSE_RE = /^\s*::: *$/;
 const CONTAINER_DEFAULT_TITLES = {
-    info: 'Info',
-    tip: 'Tip',
-    warning: 'Warning',
-    danger: 'Danger',
-    details: 'Details',
+    // 没写标题时默认标题是空串：种类由 CSS ::before 徽章显示（INFO/TIP/…）。
+    // plugin-utils.js 里有一份同样的表，改这边时那边一起改。
+    info: '',
+    tip: '',
+    warning: '',
+    danger: '',
+    details: '',
 };
 function matchContainerOpenLine(text) {
     const m = (text || '').match(CONTAINER_OPEN_RE);
     if (!m)
         return null;
     const kind = m[1].toLowerCase();
-    const title = (m[2] || '').trim() || CONTAINER_DEFAULT_TITLES[kind] || kind;
+    const title = (m[2] || '').trim() || CONTAINER_DEFAULT_TITLES[kind] || '';
     return { kind, title };
 }
 function parseContainerLines(lines) {

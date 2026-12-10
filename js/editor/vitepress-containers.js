@@ -103,7 +103,7 @@ function decorateSingleBlock(decos, block, lines, parsed) {
     }));
 }
 // 多段落容器：开头块、正文块、收尾块是分开的段落（段落之间有空行）
-function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLines) {
+function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLines, enclosingList) {
     const openBlock = blocks[i];
     const closeBlock = blocks[closeIdx];
     const middleCount = closeIdx - i - 1;
@@ -124,8 +124,24 @@ function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLi
     // 开头块里标题行之后的正文行：标题与正文之间的换行藏起
     if (openLines.length > 1)
         hideBreak(decos, openLines[0].breakAfter);
-    // 中间块：每块一块盒子样式，末块收底边
+    // 中间块：每块一块盒子样式，末块收底边。
+    // 列表是个例外：列表项里的每个段落各起一个盒子会碎成多个蓝边小框，
+    // 所以整个列表只装饰一次（包住它的最外层列表节点），列表项只是盒子里的普通内容。
+    const decoratedLists = new Set();
     for (let k = i + 1; k < closeIdx; k++) {
+        const list = enclosingList(blocks[k].pos);
+        if (list) {
+            if (decoratedLists.has(list.pos))
+                continue;
+            decoratedLists.add(list.pos);
+            // 列表里含最后一个中间块时，它就是盒底
+            const lastBlock = blocks[closeIdx - 1];
+            const isLast = list.pos <= lastBlock.pos &&
+                lastBlock.pos < list.pos + list.node.nodeSize;
+            const cls = `md-container md-container-${open.kind}` + (isLast ? ' md-container-last' : '');
+            decos.push(Decoration.node(list.pos, list.pos + list.node.nodeSize, { class: cls }));
+            continue;
+        }
         const last = k === closeIdx - 1;
         const cls = `md-container md-container-${open.kind}` + (last ? ' md-container-last' : '');
         decos.push(Decoration.node(blocks[k].pos, blocks[k].pos + blocks[k].node.nodeSize, { class: cls }));
@@ -149,11 +165,24 @@ function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLi
 function buildDecorations(doc) {
     const decos = [];
     const blocks = [];
+    const lists = [];
     doc.descendants((node, pos) => {
+        if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list') {
+            lists.push({ node, pos });
+        }
         if (node.isTextblock)
             blocks.push({ node, pos });
         return true;
     });
+    // 找到包住某个位置的最外层列表（没有返回 null）。descendants 按文档顺序走，
+    // 父列表一定先于子列表出现，所以第一个包住该位置的就是最外层。
+    const enclosingList = (pos) => {
+        for (const l of lists) {
+            if (l.pos <= pos && pos < l.pos + l.node.nodeSize)
+                return l;
+        }
+        return null;
+    };
     let i = 0;
     while (i < blocks.length) {
         const lines = splitBlockLines(blocks[i].node, blocks[i].pos);
@@ -191,7 +220,7 @@ function buildDecorations(doc) {
             i++;
             continue;
         }
-        decorateMultiBlock(decos, blocks, i, closeIdx, open, lines, closeLines);
+        decorateMultiBlock(decos, blocks, i, closeIdx, open, lines, closeLines, enclosingList);
         i = closeIdx + 1;
     }
     return DecorationSet.create(doc, decos);
@@ -206,4 +235,6 @@ export const vitePressContainersPlugin = $prose(() => {
         },
     });
 });
+// 导出给单测用（浏览器里走 esbuild bundle，不影响）
+export { buildDecorations };
 //# sourceMappingURL=vitepress-containers.js.map

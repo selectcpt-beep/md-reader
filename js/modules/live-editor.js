@@ -251,7 +251,8 @@
         host.className = 'milkdown-root';
         root.appendChild(host);
         const instance = await window.MdLiveEditor.mount(host, bodyMarkdown || '', {
-            readonly: true,
+            // 默认可编辑：打开直接能打字，点一下正文就能输入，不用先双击进编辑
+            readonly: false,
             onChange: (md) => {
                 markDirty(md);
                 // 编辑中左侧目录跟着正文标题变（短防抖，标题没变不重绘）
@@ -263,22 +264,67 @@
             instance,
             frontmatterRaw: frontmatterRaw || '',
             workingMarkdown: bodyMarkdown || '',
-            editing: false,
+            editing: true,
         };
         dirty = false;
         document.body.classList.remove('is-dirty');
-        document.body.classList.add('is-readonly');
-        // 双击正文进入编辑；保存后可再回到只读
+        // 相对图片重写（文件夹模式）：编辑器挂载后统一处理一次。
+        // 只读渲染路径在 ui.js 里也会调；编辑器路径是 ProseMirror 节点，这里不调就漏了。
+        if (typeof fileManager !== 'undefined' && typeof fileManager.rewriteContentAssets === 'function') {
+            try {
+                fileManager.rewriteContentAssets(host);
+            }
+            catch (_) { }
+        }
+        // 单击落在表格外、但光标被探进表头时，把光标拉回表格外（单击也会漏，见探针）。
+        // 只纠正折叠光标：拖选出来的选区非空，不动它，免得把拖出来的选区打散。
+        if (!host._mdClickBound) {
+            host._mdClickBound = true;
+            host.addEventListener('click', (e) => {
+                if (!session || !session.instance)
+                    return;
+                try {
+                    if (typeof session.instance.fixTableLeak === 'function') {
+                        session.instance.fixTableLeak(e.clientX, e.clientY, true);
+                    }
+                }
+                catch (_) { }
+            });
+        }
+        // 双击正文进入编辑（默认已是编辑态，这里是兜底：万一哪条路又切回只读，
+        // 双击还能进编辑；进编辑不该动侧栏，先记下侧栏状态，进完编辑如果变了就恢复。
+        // 2026-12-11 实测：双击进编辑侧栏自己收起来了；代码里三处折叠入口
+        // 都不是双击直接触发的，无头复现也没复现出来，先加这道防线兜底）
         if (!host._mdEditBound) {
             host._mdEditBound = true;
             host.addEventListener('dblclick', (e) => {
                 if (!session || !session.instance)
                     return;
+                // 双击落在表格外、但光标被 ProseMirror 探进表头时，把光标拉回表格外。
+                // 默认已是编辑态，ProseMirror 自己的双击选词先跑，跑完这里再纠正；
+                // 点在单元格里、光标本来就不在表里时它什么都不做，正常选词不受影响。
+                // 注意：双击选词会在 dblclick 事件派发完之后才最终落稳（浏览器默认
+                // 选词动作），同步纠正会被事后落稳的选词盖回去（探针 debug11/debug12
+                // 已证实：同步纠正后选区又回到“说明”词选上）。所以同步纠正一次，再约
+                // 一个 0ms 延迟纠正，等选区落稳后再拉回；同时 preventDefault 拦掉
+                // 浏览器原生的双击选词（ProseMirror 自己已在 mousedown 时选过词）。
+                e.preventDefault();
+                try {
+                    if (typeof session.instance.fixTableLeak === 'function') {
+                        session.instance.fixTableLeak(e.clientX, e.clientY);
+                    }
+                }
+                catch (_) { }
+                setTimeout(() => {
+                    try {
+                        if (session && session.instance && typeof session.instance.fixTableLeak === 'function') {
+                            session.instance.fixTableLeak(e.clientX, e.clientY);
+                        }
+                    }
+                    catch (_) { }
+                }, 0);
                 if (session.editing)
                     return;
-                // 进编辑不该动侧栏：先记下侧栏状态，进完编辑如果变了就恢复。
-                // （2026-12-11 实测：双击进编辑侧栏自己收起来了；代码里三处折叠入口
-                //  都不是双击直接触发的，无头复现也没复现出来，先加这道防线兜底）
                 const sidebar = document.getElementById('sidebar');
                 const sidebarCls = sidebar ? sidebar.className : '';
                 session.editing = true;

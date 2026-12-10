@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="MD Reader">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: https:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: https: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>MD Reader</title>
 
   <!-- highlight.js 主题样式（本地，离线） -->
@@ -28,9 +28,10 @@
       --border-color: #e5e7eb;
       --accent-color: #3b82f6;
       --accent-hover: #2563eb;
-      /* 黑色毛玻璃（夜间）：按 Figma 规格稿的数——窗口底 #0A0A0C @75%、侧栏 #0A0C10 @65%、
-         浮动面板 #11141A @80%、遮罩黑 @45%、正文 #F5F5F6、次要字 #9CA3AF、边框白 10%；
-         窗口模糊 24px、浮动面板 32px，饱和 140%；阴影 0 8 24、黑 40% */
+      /* 黑色毛玻璃（夜间）：模糊/饱和先按预览稿的数（窗口 36px、浮动面板 40px，
+         饱和 110%）——Figma 还是预览稿小麦还没定，不要先按 Figma 改；
+         窗口底 #0A0A0C @75%、侧栏 #0A0C10 @65%、浮动面板 #11141A @80%、
+         遮罩黑 @45%、正文 #F5F5F6、次要字 #9CA3AF、边框白 10%；阴影 0 8 24、黑 40% */
       --stage-bg: #e8eaef;
       --glass-panel-bg: rgba(255, 255, 255, 1);
       --glass-panel-dense: rgba(255, 255, 255, 1);
@@ -40,9 +41,9 @@
       --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
       --glass-text: #111827;
       --glass-text-muted: #6b7280;
-      --glass-blur: 24px;
-      --glass-blur-strong: 32px;
-      --glass-saturate: 140%;
+      --glass-blur: 36px;
+      --glass-blur-strong: 40px;
+      --glass-saturate: 110%;
       --glass-radius: 16px;
       --glass-shadow: var(--glass-highlight), 0 8px 24px rgba(15, 23, 42, 0.10);
       --glass-shadow-strong: var(--glass-highlight), 0 8px 24px rgba(15, 23, 42, 0.14);
@@ -66,17 +67,17 @@
       --reader-surface: rgba(17, 20, 26, 0.80);
       --reader-text: #F5F5F6;
       --stage-bg: #0A0A0C;
-      --glass-panel-bg: rgba(10, 10, 12, 0.75);
+      --glass-panel-bg: rgba(16, 18, 24, 0.78);
       --glass-panel-dense: rgba(10, 12, 16, 0.65);
-      --glass-popup-bg: rgba(17, 20, 26, 0.80);
+      --glass-popup-bg: rgba(22, 25, 34, 0.82);
       --glass-border: rgba(255, 255, 255, 0.10);
       --glass-border-strong: rgba(255, 255, 255, 0.10);
-      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
       --glass-text: #F5F5F6;
       --glass-text-muted: #9CA3AF;
-      --glass-blur: 24px;
-      --glass-blur-strong: 32px;
-      --glass-saturate: 140%;
+      --glass-blur: 36px;
+      --glass-blur-strong: 40px;
+      --glass-saturate: 110%;
       --glass-shadow: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, 0.40);
       --glass-shadow-strong: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, 0.40);
     }
