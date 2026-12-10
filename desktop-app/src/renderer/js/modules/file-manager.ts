@@ -26,8 +26,12 @@ class FileManager {
     // 浏览器（手机）没有桌面的选文件夹对话框，改用网页自己的文件夹选择
     if (!window.api || !window.api.fs || window.api.browser) {
       const input = document.getElementById('folder-input') as HTMLInputElement | null;
-      if (input) input.click();
-      else toast.error('这个浏览器不能选文件夹，请用「打开文件」');
+      if (input) {
+        toast.info('请选择包含 .md 的文件夹');
+        input.click();
+      } else {
+        toast.error('这个浏览器不能选文件夹，请用「打开文件」');
+      }
       return;
     }
     try {
@@ -211,9 +215,10 @@ class FileManager {
       const childHtml = open ? (node.children || []).map((c) => renderNode(c, depth + 1)).join('') : '';
       const isRecentGroup = node.path === '__recent__';
       if (isRecentGroup) {
+        // 最近打开的子项不再额外缩进，避免左缘被裁、看起来像错位
         return `<div class="dir-node recent-group" data-dir-path="${Utils.escapeHtml(node.path)}">
         <div class="recent-group-label">${Utils.escapeHtml(node.name)}</div>
-        <div class="dir-children">${(node.children || []).map((c) => renderNode(c, depth + 1)).join('')}</div>
+        <div class="dir-children">${(node.children || []).map((c) => renderNode(c, 0)).join('')}</div>
       </div>`;
       }
       return `<div class="dir-node" data-dir-path="${Utils.escapeHtml(node.path)}">
@@ -281,6 +286,7 @@ class FileManager {
       void liveEditor.destroy();
     }
     storage.set('last_workspace', null);
+    storage.clearSession();
     this.renderFileTree();
   }
 
@@ -343,23 +349,33 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const recentFiles = [...files]
       .filter((f) => f.lastOpened && f.lastOpened > 0)
       .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0))
-      .slice(0, 15);
+      .slice(0, 8);
+
+    const recentKeys = new Set(recentFiles.map((f) => this.storageKey(f)));
+
+    // 同名文件在列表上带相对路径，避免「最近打开」里分不清
+    const nameCount: Record<string, number> = {};
+    files.forEach((f) => { nameCount[f.name] = (nameCount[f.name] || 0) + 1; });
 
     if (recentFiles.length) {
       const recentDir = { type: 'dir', name: '最近打开', path: '__recent__', children: [] as any[] };
-      recentFiles.forEach((f, i) => {
-        recentDir.children.push({ type: 'file', name: f.name, path: f.path, index: files.indexOf(f), isRecent: true });
+      recentFiles.forEach((f) => {
+        const label = nameCount[f.name] > 1 && f.path !== f.name ? `${f.name} · ${f.path}` : f.name;
+        recentDir.children.push({ type: 'file', name: label, path: f.path, index: files.indexOf(f), isRecent: true });
       });
       root.children.unshift(recentDir);
     }
 
     files.forEach((f, index) => {
+      // 已在「最近打开」里的，下面不再重复一条，避免同一文件出现两次
+      if (recentKeys.has(this.storageKey(f))) return;
       const parts = f.path.split('/').filter(Boolean);
       let node = root;
       parts.forEach((part, i) => {
         const isLast = i === parts.length - 1;
         if (isLast) {
-          node.children.push({ type: 'file', name: part, path: f.path, index });
+          const label = nameCount[f.name] > 1 && f.path !== f.name ? `${part} · ${f.path}` : part;
+          node.children.push({ type: 'file', name: label, path: f.path, index });
           return;
         }
         const dirPath = parts.slice(0, i + 1).join('/');
@@ -393,6 +409,11 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   async openFile(index: number): Promise<LocalFile | undefined> {
     const file = this.files[index];
     if (!file) return;
+
+    // 切文件前先记下上一篇滚动位置，避免新文档落到文末空白
+    if (typeof ui !== 'undefined' && typeof ui.captureTabScroll === 'function') {
+      ui.captureTabScroll();
+    }
 
     // 文件夹文件：按需经 IPC 读取
     if (file.content == null) {
@@ -454,20 +475,25 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         if (headings[i]) el.id = headings[i].id;
       });
       toc.render(headings);
-      requestAnimationFrame(() => {
-        try { ui.restorePosition(file); } catch (err) {
-          console.warn('[restorePosition] 失败', err);
-        }
-      });
     }
+
+    // 编辑态 / 只读态都恢复滚动；新开文档不要继承上一篇的文末位置
+    requestAnimationFrame(() => {
+      try { ui.restorePosition(file); } catch (err) {
+        console.warn('[restorePosition] 失败', err);
+      }
+    });
 
     ui.updateFilename(file.name);
     ui.updateWordCount(wordCount);
     ui.renderMetadata(file.content || '', file);
 
+    // 写入历史时带上当前进度
+    file.readProgress = storage.getProgress(this.storageKey(file)) || file.readProgress || 0;
     storage.addToHistory(file);
     this.renderHistory();
     this.renderFileTree();
+    this.schedulePersistSession();
 
     return file;
   }
@@ -491,10 +517,12 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         const d = new Date(item.lastRead);
         const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
         const cached = item.content ? '' : '<span class="history-tag" title="未缓存内容，点击需重新打开文件">未缓存</span>';
+        const prog = storage.getProgress(item.path) || item.readProgress || 0;
+        const pathHint = item.relPath && item.relPath !== item.name ? ` · ${Utils.escapeHtml(item.relPath)}` : '';
         return `<button class="history-item" data-path="${Utils.escapeHtml(item.path)}" ${item.content ? '' : 'data-no-cache="1"'}>
         <div class="history-item-main">
-          <div class="truncate">${Icons.fileText()} ${Utils.escapeHtml(item.name)}</div>
-          <div class="item-meta">${dateStr} · ${item.readProgress || 0}% ${cached}</div>
+          <div class="truncate">${Icons.fileText()} ${Utils.escapeHtml(item.name)}${pathHint}</div>
+          <div class="item-meta">${dateStr} · ${prog}% ${cached}</div>
         </div>
         <span class="history-remove" data-remove="${Utils.escapeHtml(item.path)}" title="删除" aria-label="删除">${Icons.x({ size: 14 })}</span>
       </button>`;
@@ -663,6 +691,125 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       out.push(s);
     }
     return out.join('/');
+  }
+
+  // ---- 刷新恢复：把打开的文件正文、标签、当前文件、进度存进本地 ----
+  schedulePersistSession(): void {
+    storage.scheduleSaveSession(() => this.buildOpenSession(), 450);
+  }
+
+  buildOpenSession(): any {
+    const pane = document.getElementById('reader-source') as HTMLElement | null;
+    const scrollTop = pane ? pane.scrollTop : 0;
+    const tabsSrc = (typeof ui !== 'undefined' && ui.tabs && Array.isArray(ui.tabs.tabs))
+      ? ui.tabs.tabs.filter((t: any) => t && t.file).map((t: any) => t.file as LocalFile)
+      : (this.currentFile ? [this.currentFile] : []);
+
+    const pack = (f: LocalFile) => {
+      const key = this.storageKey(f);
+      return {
+        key,
+        name: f.name,
+        path: f.path,
+        absPath: f.absPath || null,
+        size: f.size || (f.content ? f.content.length : 0),
+        content: f.content ?? null,
+        readProgress: storage.getProgress(key) || f.readProgress || 0,
+        lastOpened: f.lastOpened || 0,
+        scrollTop: (this.currentFile && this.storageKey(this.currentFile) === key) ? scrollTop : (ui?._tabScroll?.[key] || 0),
+      };
+    };
+
+    // files：工作区列表；没有正文的（文件夹扫描占位）保留元数据
+    const files = this.files.map(pack);
+    const tabs = tabsSrc.map(pack);
+    const activeKey = this.currentFile ? this.storageKey(this.currentFile) : null;
+
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      activeKey,
+      rootPath: this.rootPath,
+      files,
+      tabs,
+    };
+  }
+
+  async restoreOpenSession(): Promise<void> {
+    const session = storage.getSession();
+    if (!session || !session.version) return;
+    const tabItems = Array.isArray(session.tabs) ? session.tabs : [];
+    const fileItems = Array.isArray(session.files) ? session.files : [];
+    if (!tabItems.length && !fileItems.length) return;
+
+    const toLocal = (item: any): LocalFile => ({
+      name: item.name,
+      path: item.path || item.name,
+      absPath: item.absPath || undefined,
+      size: item.size || (item.content ? item.content.length : 0),
+      content: item.content ?? null,
+      readProgress: item.readProgress || storage.getProgress(item.absPath || item.path || item.key) || 0,
+      lastOpened: item.lastOpened || Date.now(),
+    });
+
+    // 先恢复工作区列表
+    const restoredFiles = (fileItems.length ? fileItems : tabItems).map(toLocal);
+    this.files = restoredFiles;
+    this.rootPath = session.rootPath || null;
+
+    // 预填标签滚动
+    if (typeof ui !== 'undefined') {
+      if (!ui._tabScroll) ui._tabScroll = Object.create(null);
+      [...tabItems, ...fileItems].forEach((item: any) => {
+        const key = item.key || item.absPath || item.path;
+        if (key && typeof item.scrollTop === 'number') ui._tabScroll[key] = item.scrollTop;
+      });
+    }
+
+    this.renderFileTree();
+    this.renderHistory();
+
+    // 恢复标签：按 tabs 顺序打开；没有正文的跳过并提示
+    const openList = tabItems.length ? tabItems : fileItems.filter((t: any) => (t.key || t.path) === session.activeKey);
+    let opened = 0;
+    let skipped = 0;
+    for (const item of openList) {
+      if (item.content == null && !item.absPath) {
+        skipped += 1;
+        continue;
+      }
+      const file = toLocal(item);
+      // 有 absPath 但没正文时，尝试读盘
+      if (file.content == null && file.absPath && window.api && window.api.fs && !window.api.browser) {
+        try {
+          const { content, size } = await window.api.fs.readFile(file.absPath);
+          file.content = content;
+          file.size = size;
+        } catch (e) {
+          skipped += 1;
+          continue;
+        }
+      }
+      if (file.content == null) {
+        skipped += 1;
+        continue;
+      }
+      await this.openLocalFile(file);
+      opened += 1;
+    }
+
+    // 激活原先那一个
+    if (session.activeKey && typeof ui !== 'undefined' && ui.tabs) {
+      const idx = ui.tabs.tabs.findIndex((t: any) => t.file && this.storageKey(t.file) === session.activeKey);
+      if (idx >= 0 && idx !== ui.tabs.activeTab) ui.tabs.activateTab(idx);
+    }
+
+    if (opened > 0) {
+      document.body.classList.remove('is-empty');
+      toast.info(skipped ? `已恢复 ${opened} 个标签（${skipped} 个因未缓存正文跳过）` : `已恢复上次打开的 ${opened} 个标签`);
+    } else if (skipped > 0) {
+      toast.warn('上次打开的文件正文未缓存，请重新选择文件');
+    }
   }
 }
 

@@ -134,6 +134,8 @@ class TabManager {
 
   activateTab(idx) {
     if (idx < 0 || idx >= this.tabs.length) return;
+    // 切走前记住当前阅读位置，回来时恢复
+    this.ui.captureTabScroll();
     this.activeTab = idx;
     const tab = this.tabs[idx];
     if (tab.isEmpty) {
@@ -143,6 +145,8 @@ class TabManager {
     }
     // 标签里存的是文件对象。openFile 要的是列表序号，所以走 openLocalFile。
     void fileManager.openLocalFile(tab.file);
+    // 切标签后清掉上一个文档的搜索命中，避免还显示「Chrome 3/13」
+    this.ui.clearSearchUI();
   }
 
   closeTab(idx) {
@@ -199,6 +203,11 @@ class TabManager {
       });
     });
     this.showBar();
+    // 当前标签被挤出可视区时滚回来
+    const active = this.list.querySelector('.tab-item.active');
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
   }
 }
 
@@ -215,13 +224,20 @@ class UI {
     this.applyTheme(this.config.theme);
     this.applyReading(this.config.reading);
     this.tabs = new TabManager(this);
+    this._tabScroll = Object.create(null);
     this.setupEventListeners();
     this.setupDropZone();
+    this.updateEmptyHint();
 
     // auto 主题：跟随系统变化
     this._mqDark.addEventListener('change', () => {
       if (this.config.theme === 'auto') this.applyTheme('auto');
     });
+
+    // 刷新后恢复上次打开的标签与正文（浏览器尤其需要）
+    if (typeof fileManager !== 'undefined' && typeof fileManager.restoreOpenSession === 'function') {
+      void fileManager.restoreOpenSession();
+    }
   }
 
   setupEventListeners() {
@@ -313,7 +329,15 @@ class UI {
     });
 
     // 侧边栏/元数据
-    document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
+    document.getElementById('toggle-sidebar').addEventListener('click', () => {
+      const sidebar = document.getElementById('sidebar');
+      // 手机抽屉开着时，「折叠侧栏」应关掉抽屉，而不是只 toggling collapsed（collapsed+mobile-open 仍显示）
+      if (window.matchMedia('(max-width: 640px)').matches && sidebar.classList.contains('mobile-open')) {
+        this.closeMobileDrawer();
+        return;
+      }
+      sidebar.classList.toggle('collapsed');
+    });
     document.getElementById('toggle-meta').addEventListener('click', () => {
       const panel = document.getElementById('meta-panel');
       if (window.matchMedia('(max-width: 640px)').matches) {
@@ -330,9 +354,11 @@ class UI {
       panel.classList.remove('hidden');
       panel.classList.toggle('mobile-sheet-open');
     });
-    document.getElementById('save-file-btn')?.addEventListener('click', () => {
+    const doSave = () => {
       if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
-    });
+    };
+    document.getElementById('save-file-btn')?.addEventListener('click', doSave);
+    document.getElementById('mobile-save-btn')?.addEventListener('click', doSave);
 
     // 移动端：汉堡按钮 + 遮罩开关抽屉
     this.setupMobileDrawer();
@@ -385,11 +411,21 @@ class UI {
       this.searchStep(e.shiftKey ? -1 : 1);
       return;
     }
-    // Esc 关弹窗
+    // Esc 关弹窗 / 关手机抽屉
     if (e.key === 'Escape') {
       if (typeof cmdPalette !== 'undefined' && cmdPalette.isOpen()) { cmdPalette.close(); return; }
       if (shortcutsModal && !shortcutsModal.classList.contains('hidden')) {
         shortcutsModal.classList.add('hidden');
+        return;
+      }
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar && sidebar.classList.contains('mobile-open')) {
+        this.closeMobileDrawer();
+        return;
+      }
+      const meta = document.getElementById('meta-panel');
+      if (meta && meta.classList.contains('mobile-sheet-open')) {
+        meta.classList.remove('mobile-sheet-open');
         return;
       }
     }
@@ -505,6 +541,8 @@ class UI {
       sidebar.classList.remove('mobile-open');
       overlay.classList.remove('visible');
     };
+    this._openMobileDrawer = open;
+    this._closeMobileDrawer = close;
 
     menuBtn?.addEventListener('click', () => {
       // 移动端：开/关抽屉；桌面端：收起/展开侧栏（折叠后此按钮是唯一的再次展开入口）
@@ -567,17 +605,27 @@ class UI {
 
   applyTheme(theme) {
     document.body.classList.remove('theme-dark', 'theme-sepia');
+    document.documentElement.classList.remove('theme-dark', 'theme-sepia');
     let resolved = theme;
     if (theme === 'auto') {
       resolved = this._mqDark.matches ? 'dark' : 'light';
     }
     if (resolved === 'dark' || resolved === 'sepia') {
       document.body.classList.add(`theme-${resolved}`);
+      document.documentElement.classList.add(`theme-${resolved}`);
     }
     document.querySelectorAll('.theme-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.theme === theme);
     });
     this.config.theme = theme;
+    // 浅色时阅读区必须明显变白，避免第一次点「浅色」像没生效
+    if (resolved === 'light') {
+      document.body.style.colorScheme = 'light';
+    } else if (resolved === 'dark') {
+      document.body.style.colorScheme = 'dark';
+    } else {
+      document.body.style.colorScheme = '';
+    }
   }
 
   applyReading(reading) {
@@ -829,12 +877,28 @@ class UI {
     const el = document.getElementById('current-filename');
     if (name) {
       el.textContent = name;
+      el.title = name;
       el.classList.remove('toolbar-hint');
       document.title = `${name} — MD Reader`;
     } else {
-      el.textContent = '拖入 .md 文件 · 或点击左侧打开';
+      el.textContent = this.emptyHintText();
+      el.title = '';
       el.classList.add('toolbar-hint');
       document.title = 'MD Reader';
+    }
+  }
+
+  emptyHintText() {
+    if (window.matchMedia('(max-width: 640px)').matches) {
+      return '点左上角菜单 → 打开文件';
+    }
+    return '打开左侧文件，或拖入 .md';
+  }
+
+  updateEmptyHint() {
+    const el = document.getElementById('current-filename');
+    if (el && el.classList.contains('toolbar-hint')) {
+      el.textContent = this.emptyHintText();
     }
   }
 
@@ -844,12 +908,55 @@ class UI {
 
   updateReadProgress(progress) {
     document.getElementById('read-progress').textContent = `${progress}%`;
-    if (fileManager.currentFile) storage.setProgress(fileManager.currentFile.absPath || fileManager.currentFile.path, progress);
+    if (fileManager.currentFile) {
+      const key = fileManager.currentFile.absPath || fileManager.currentFile.path;
+      fileManager.currentFile.readProgress = progress;
+      storage.setProgress(key, progress);
+    }
   }
 
   handleScroll(el) {
     this.updateReadProgress(toc.updateFromScroll(el));
     this.savePosition(el);
+    this.captureTabScroll();
+    if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+      fileManager.schedulePersistSession();
+    }
+  }
+
+  captureTabScroll() {
+    if (!fileManager.currentFile) return;
+    const key = fileManager.storageKey(fileManager.currentFile);
+    const pane = document.getElementById('reader-source');
+    if (!pane) return;
+    if (!this._tabScroll) this._tabScroll = Object.create(null);
+    this._tabScroll[key] = pane.scrollTop;
+  }
+
+  restoreTabScroll(file) {
+    if (!file) return;
+    const key = fileManager.storageKey(file);
+    const pane = document.getElementById('reader-source');
+    if (!pane || !this._tabScroll) return;
+    if (typeof this._tabScroll[key] === 'number') {
+      pane.scrollTop = this._tabScroll[key];
+      return true;
+    }
+    return false;
+  }
+
+  clearSearchUI() {
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+    this.handleSearch('');
+  }
+
+  closeMobileDrawer() {
+    if (typeof this._closeMobileDrawer === 'function') this._closeMobileDrawer();
+    else {
+      document.getElementById('sidebar')?.classList.remove('mobile-open');
+      document.getElementById('sidebar-overlay')?.classList.remove('visible');
+    }
   }
 
   savePosition(pane) {
@@ -873,22 +980,34 @@ class UI {
 
   restorePosition(file) {
     if (!file) return;
-    const pos = storage.getPosition(file.absPath || file.path);
     const pane = document.getElementById('reader-source');
+    if (!pane) return;
+    // 优先用本标签记下的滚动位置，避免新开文档继承上一篇的文末空白
+    if (this.restoreTabScroll(file)) {
+      this.updateReadProgress(toc.updateFromScroll(pane));
+      return;
+    }
+    const pos = storage.getPosition(file.absPath || file.path);
     if (pos && pos.headingId) {
-      const target = document.getElementById(pos.headingId);
+      const target = document.getElementById(pos.headingId) ||
+        document.querySelector(`#content-source [id="${CSS.escape(pos.headingId)}"]`);
       if (target) {
         const paneRect = pane.getBoundingClientRect();
         const elRect = target.getBoundingClientRect();
-        pane.scrollTop += (elRect.top - paneRect.top) - pos.offset;
+        pane.scrollTop += (elRect.top - paneRect.top) - (pos.offset || 0);
+        this.updateReadProgress(toc.updateFromScroll(pane));
         return;
       }
     }
     // 回退：按百分比
-    const progress = storage.getProgress(file.absPath || file.path);
+    const progress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
     if (progress > 0) {
-      pane.scrollTop = (pane.scrollHeight - pane.clientHeight) * (progress / 100);
+      const scrollable = pane.scrollHeight - pane.clientHeight;
+      if (scrollable > 0) pane.scrollTop = Math.round(scrollable * progress / 100);
+    } else {
+      pane.scrollTop = 0;
     }
+    this.updateReadProgress(toc.updateFromScroll(pane));
   }
 
   handleSearch(query) {
