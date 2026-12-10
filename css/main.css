@@ -2252,6 +2252,26 @@ body.theme-dark .milkdown .milkdown-code-block {
 }
 
 /* 表格：预览稿只有横向细分隔线，没有竖线和表头底色 */
+/* Milkdown 默认 table-layout:fixed，390 宽五列表会逐字母断行；改回 auto 并保留横向滚动 */
+.ProseMirror table,
+.milkdown .milkdown-table-block table {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.ProseMirror .tableWrapper,
+.milkdown .milkdown-table-block {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.ProseMirror th,
+.ProseMirror td,
+.milkdown .milkdown-table-block th,
+.milkdown .milkdown-table-block td {
+  white-space: nowrap;
+}
 body.theme-dark .milkdown .milkdown-table-block th,
 body.theme-dark .milkdown .milkdown-table-block td {
   border: none;
