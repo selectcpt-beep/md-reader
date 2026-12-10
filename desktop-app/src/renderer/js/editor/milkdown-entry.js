@@ -10,6 +10,7 @@ import { headingAnchorsPlugin } from './heading-anchors.js';
 import { safeClickPlugin } from './safe-click.js';
 import { vitePressContainersPlugin } from './vitepress-containers.js';
 import { emojiShortcodePlugin } from './emoji-shortcode.js';
+import { pickGapLanding } from './plugin-utils.js';
 
 // 表格外的点、表格里的光标：把光标拉回表格外最近的段落。
 // （点在表格上/下方的缝隙时，posAtCoords 会返回表格开头，near 再往前一探
@@ -32,6 +33,90 @@ function tableEdgeSelection(view, tableStart, tableEnd, clientY) {
     if (inside) sel = TextSelection.near(view.state.doc.resolve(tableEnd), 1);
   }
   return sel;
+}
+
+// 在表格前面插一个空段落、光标进段落（打字直接写进新段落）。
+function insertParagraphBefore(view, tablePos) {
+  const para = view.state.schema.nodes.paragraph.create();
+  const tr = view.state.tr.insert(tablePos, para);
+  tr.setSelection(TextSelection.create(tr.doc, tablePos + 1));
+  view.dispatch(tr.scrollIntoView());
+}
+
+// 双击落在表格上方的缝隙里时，按点击的上下位置选落点。
+// 老逻辑只看选区：tableEdgeSelection 以表格中线为界，表上缝隙一律走
+// tableStart + near(-1)，也就是标题末尾（2026-12-11 实测：标题变成“快捷键AFTERDBL”）。
+// 这里改按坐标判断，不管当前选区在哪——前面的 click 纠正可能已经把选区
+// 拉出表了，只看选区就查不到表。
+// 注意两个坑（2026-12-11 调试证实）：
+// ① 不能用 elementFromPoint + closest 判“点在表里”——缝隙里的点落在
+//    .milkdown-table-block 外框上（它比表格本身高一截），closest 一律命中，
+//    会把缝隙误判成表内；改按表格矩形判断。
+// ② posAtDOM(表, 0) 给的是表里的位置（depth 1），不是表起点；要用
+//    enclosingTable 沿祖先链找回表节点，再取它的 start，不然 nodeBefore
+//    是 null，会错当成“表格在文首”在表里插段落。
+// 返回 true 表示已处理（调用方不用再纠正）；false 表示不是表上缝隙，走老逻辑。
+function correctTopGapClick(view, clientX, clientY) {
+  const doc = view.state.doc;
+  // 点击点正下方最近的、真实可见的表格（跳过拖拽预览那种 0 尺寸的假表）
+  let target = null;
+  let targetRect = null;
+  try {
+    const tables = view.dom.querySelectorAll('table');
+    for (const t of tables) {
+      const r = t.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      // 点在表格框里（单元格）→ 不管
+      if (clientY >= r.top && clientY <= r.bottom && clientX >= r.left && clientX <= r.right) return false;
+      if (r.top > clientY && (!targetRect || r.top < targetRect.top)) {
+        target = t;
+        targetRect = r;
+      }
+    }
+  } catch (_) { return false; }
+  if (!target) return false;
+  // 表格在文档里的起点：先取一个表内位置，再沿祖先链找回表节点
+  let tablePos = null;
+  try {
+    const inside = view.posAtDOM(target, 0);
+    if (typeof inside === 'number' && inside >= 0) {
+      const tbl = enclosingTable(doc.resolve(inside));
+      if (tbl) tablePos = tbl.start;
+    }
+  } catch (_) { return false; }
+  if (typeof tablePos !== 'number' || tablePos < 0) return false;
+  const $at = doc.resolve(tablePos);
+  const prev = $at.nodeBefore;
+  if (!prev) {
+    // 表格在文首：缝隙就是文首，直接在表前插段落
+    insertParagraphBefore(view, tablePos);
+    return true;
+  }
+  // 上一块的 DOM 矩形
+  let prevDom = null;
+  try { prevDom = view.nodeDOM(tablePos - prev.nodeSize); } catch (_) { prevDom = null; }
+  const prevRect = prevDom && prevDom.getBoundingClientRect ? prevDom.getBoundingClientRect() : null;
+  if (!prevRect) return false;
+  // 点在上一块的框里 → 点中了上一块文字，不管
+  if (clientY <= prevRect.bottom) return false;
+  // 点在缝隙里：如果上一块就是紧贴表格的空段落（之前双击刚插的），
+  // 光标直接进它，别再插一个（防重复插段）。
+  if (prev.type.name === 'paragraph' && prev.textContent === '') {
+    const start = tablePos - prev.nodeSize;
+    view.dispatch(view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, start + 1),
+    ).scrollIntoView());
+    return true;
+  }
+  // 按上下位置选（平局算离表近，宁可插段落也不缀标题）
+  if (pickGapLanding(clientY - prevRect.bottom, targetRect.top - clientY) === 'insert') {
+    insertParagraphBefore(view, tablePos);
+  } else {
+    view.dispatch(view.state.tr.setSelection(
+      TextSelection.near(doc.resolve(tablePos), -1),
+    ).scrollIntoView());
+  }
+  return true;
 }
 
 // 光标所在的表格（如果有）：沿祖先链找 type 为 table 的节点，返回 { depth, start, end }，没有返回 null
@@ -168,11 +253,19 @@ async function mount(root, markdown, opts = {}) {
     // 的 state 选区要等 selectionchange 异步同步才跟上；点得快时 click/dblclick
     // 触发时 state 还没漏进来，用 state 查不到表，纠正就落空（探针 debug8/debug9
     // 已证实：立即松开时 state 还是旧选区，按住 300ms 才同步上）。
-    fixTableLeak: (clientX, clientY, onlyCollapsed) => {
+    // allowInsert 为真时（双击用）：先按坐标判断表上缝隙，命中就按上下位置选落点
+    // （离表近在表前插空段落，离上一块近落上一块末尾），不要悄悄缀到标题末尾。
+    // 单击不插段落（allowInsert 假）：点一下就多一个空段落太打扰。
+    fixTableLeak: (clientX, clientY, onlyCollapsed, allowInsert) => {
       try {
         crepe.editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
           if (!view) return;
+          // 双击路径：先按坐标判断表上缝隙（不管当前选区在哪——前面的 click 纠正
+          // 可能已经把选区拉出表了，只看选区就查不到表）。命中就处理并返回。
+          if (allowInsert) {
+            try { if (correctTopGapClick(view, clientX, clientY)) return; } catch (_) {}
+          }
           let $pos = null;
           let isEmpty = null;
           try {
