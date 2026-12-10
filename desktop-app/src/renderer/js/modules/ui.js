@@ -277,6 +277,9 @@ class UI {
     // 侧边栏/元数据
     document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
     document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
+    document.getElementById('save-file-btn')?.addEventListener('click', () => {
+      if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
+    });
 
     // 移动端：汉堡按钮 + 遮罩开关抽屉
     this.setupMobileDrawer();
@@ -430,7 +433,12 @@ class UI {
     const menuBtn = document.getElementById('mobile-menu-btn');
     if (!sidebar || !overlay) return;
 
+    const mobileMq = window.matchMedia('(max-width: 640px)');
+    const isMobile = () => mobileMq.matches;
+
     const open = () => {
+      // 桌面端左右栏是布局列，不允许用遮罩抽屉盖住正文
+      if (!isMobile()) return;
       sidebar.classList.add('mobile-open');
       overlay.classList.add('visible');
     };
@@ -441,10 +449,10 @@ class UI {
 
     menuBtn?.addEventListener('click', () => {
       // 移动端：开/关抽屉；桌面端：收起/展开侧栏（折叠后此按钮是唯一的再次展开入口）
-      const isMobile = window.matchMedia('(max-width: 640px)').matches;
-      if (isMobile) {
+      if (isMobile()) {
         sidebar.classList.contains('mobile-open') ? close() : open();
       } else {
+        close();
         sidebar.classList.toggle('collapsed');
       }
     });
@@ -456,10 +464,10 @@ class UI {
       if (e.target.closest('.file-item') && sidebar.classList.contains('mobile-open')) close();
     });
 
-    // 边缘右滑打开抽屉
+    // 边缘右滑打开抽屉：仅窄屏
     let touchStartX = 0, touchStartY = 0, tracking = false;
     document.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
+      if (!isMobile() || e.touches.length !== 1) return;
       const t = e.touches[0];
       if (t.clientX < 24) {  // 仅左边缘 24px 内触发
         tracking = true;
@@ -471,12 +479,23 @@ class UI {
     document.addEventListener('touchend', (e) => {
       if (!tracking) return;
       tracking = false;
+      if (!isMobile()) return;
       const t = e.changedTouches[0];
       const dx = t.clientX - touchStartX;
       const dy = Math.abs(t.clientY - touchStartY);
       // 水平右滑 > 50px 且垂直位移小 → 打开
       if (dx > 50 && dy < 40 && !sidebar.classList.contains('mobile-open')) open();
     }, { passive: true });
+
+    // 从窄屏回到宽屏时清掉抽屉状态，避免遮罩残留
+    const onViewportChange = (e) => {
+      if (!e.matches) close();
+    };
+    if (typeof mobileMq.addEventListener === 'function') {
+      mobileMq.addEventListener('change', onViewportChange);
+    } else if (typeof mobileMq.addListener === 'function') {
+      mobileMq.addListener(onViewportChange);
+    }
   }
 
   switchTab(tab) {
@@ -551,6 +570,9 @@ class UI {
   showEmptyState() {
     document.body.classList.add('is-empty');
     document.body.classList.remove('has-file');
+    if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+      void liveEditor.destroy();
+    }
     const container = document.getElementById('content-source');
     if (container) {
       container.innerHTML = `

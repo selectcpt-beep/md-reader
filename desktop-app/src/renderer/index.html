@@ -16,28 +16,56 @@
 
   <!-- 主样式 -->
   <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="vendor/milkdown-editor.css">
 
   <style>
     :root {
       --bg-primary: #ffffff;
-      --bg-secondary: #f9fafb;
-      --bg-tertiary: #f3f4f6;
+      --bg-secondary: #f3f4f6;
+      --bg-tertiary: #e5e7eb;
       --text-primary: #111827;
       --text-secondary: #6b7280;
       --border-color: #e5e7eb;
       --accent-color: #3b82f6;
       --accent-hover: #2563eb;
+      /* 黑色毛玻璃：对齐预览稿 dark-frosted-glass.html */
+      --stage-bg: #070708;
+      --glass-panel-bg: rgba(12, 12, 14, 0.38);
+      --glass-panel-dense: rgba(6, 6, 8, 0.55);
+      --glass-popup-bg: rgba(10, 10, 12, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-border-strong: rgba(255, 255, 255, 0.18);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      --glass-text: #f3f1ee;
+      --glass-text-muted: #b7b3ad;
+      --glass-blur: 36px;
+      --glass-blur-strong: 40px;
+      --glass-saturate: 110%;
+      --glass-radius: 16px;
+      --glass-shadow: var(--glass-highlight), 0 10px 36px rgba(0, 0, 0, 0.42);
+      --glass-shadow-strong: var(--glass-highlight), 0 18px 50px rgba(0, 0, 0, 0.50);
+      --reader-bg: #ffffff;
+      --reader-surface: #f9fafb;
+      --reader-text: #111827;
+      --ui-gap: 12px;
+      --ui-pad: 14px;
     }
 
     .theme-dark {
-      --bg-primary: #111827;
-      --bg-secondary: #1f2937;
-      --bg-tertiary: #374151;
-      --text-primary: #f9fafb;
-      --text-secondary: #9ca3af;
-      --border-color: #4b5563;
+      --bg-primary: #121214;
+      --bg-secondary: #18181b;
+      --bg-tertiary: #242428;
+      --text-primary: #eceae6;
+      --text-secondary: #b7b3ad;
+      --border-color: rgba(255, 255, 255, 0.08);
       --accent-color: #60a5fa;
       --accent-hover: #3b82f6;
+      --reader-bg: #121214;
+      --reader-surface: rgba(18, 18, 20, 0.92);
+      --reader-text: #eceae6;
+      --glass-panel-bg: rgba(12, 12, 14, 0.38);
+      --glass-panel-dense: rgba(6, 6, 8, 0.55);
+      --glass-popup-bg: rgba(10, 10, 12, 0.58);
     }
 
     .theme-sepia {
@@ -49,6 +77,13 @@
       --border-color: #a89770;
       --accent-color: #a3752e;
       --accent-hover: #8b6326;
+      --reader-bg: #f4ecd8;
+      --reader-surface: #efe6d0;
+      --reader-text: #433422;
+      /* 羊皮纸阅读区 + 黑色毛玻璃外壳 */
+      --glass-panel-bg: rgba(12, 12, 14, 0.42);
+      --glass-panel-dense: rgba(6, 6, 8, 0.58);
+      --glass-popup-bg: rgba(10, 10, 12, 0.62);
     }
   </style>
 
@@ -102,6 +137,7 @@
       <header class="toolbar">
         <div class="toolbar-left">
           <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="菜单" data-icon="menu"></button>
+          <button id="save-file-btn" class="icon-btn" aria-label="保存" data-icon="save" title="保存 (Ctrl/Cmd+S)"></button>
           <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
         </div>
         <div class="toolbar-right">
@@ -252,6 +288,7 @@
   <script src="vendor/purify.min.js"></script>
   <script src="vendor/js-yaml.min.js"></script>
   <script src="vendor/highlight.min.js"></script>
+  <script src="vendor/milkdown-editor.js"></script>
 
   <!-- 模块加载 -->
   <script src="js/utils/helpers.js"></script>
@@ -263,6 +300,7 @@
   <script src="js/modules/toc.js"></script>
   <script src="js/modules/glossary.js"></script>
   <script src="js/modules/skill-parser.js"></script>
+  <script src="js/modules/live-editor.js"></script>
   <script src="js/modules/file-manager.js"></script>
   <script src="js/modules/command-palette.js"></script>
   <script src="js/modules/ui.js"></script>

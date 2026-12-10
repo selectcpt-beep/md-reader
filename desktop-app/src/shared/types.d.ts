@@ -50,6 +50,7 @@ interface ElectronAPI {
     pickFolder: () => Promise<PickFolderResult>;
     readDir: (absPath: string) => Promise<{ nodes: FileNode[] }>;
     readFile: (absPath: string) => Promise<ReadFileResult>;
+    writeFile: (absPath: string, content: string) => Promise<{ size: number; mtimeMs: number }>;
     watch: (absPath: string, recursive: boolean) => Promise<WatchSetupResult>;
     unwatch: (watchId: number) => Promise<void>;
     onWatchEvent: (callback: (event: WatchEvent) => void) => () => void;

@@ -244,6 +244,9 @@ class FileManager {
     this.rootPath = null;
     document.body.classList.remove('has-file');
     document.body.classList.add('is-empty');
+    if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+      void liveEditor.destroy();
+    }
     storage.set('last_workspace', null);
     this.renderFileTree();
   }
@@ -377,37 +380,57 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     document.body.classList.remove('is-empty');
     document.body.classList.add('has-file');
     if (typeof ui !== 'undefined' && ui.tabs) ui.tabs.addOrActivateTab(file);
-    const content = markdownParser.removeFrontmatter(file.content || '');
+
+    const raw = file.content || '';
+    const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?/);
+    const frontmatterRaw = fmMatch ? fmMatch[0] : '';
+    const content = markdownParser.removeFrontmatter(raw);
     const headings = markdownParser.extractHeadings(content);
     const wordCount = markdownParser.countWords(content);
 
-    // 大文件分块渲染
+    // 优先 Milkdown 边打边渲染；超大文件仍走只读分块，避免编辑器卡死
     const LARGE = 200 * 1024;
-    if (content.length > LARGE && typeof ui.renderContentLarge === 'function') {
-      ui.renderContentLarge(content);
-    } else {
-      const html = markdownParser.parse(content);
-      ui.renderContent(html);
+    let usedLiveEditor = false;
+    if (
+      content.length <= LARGE &&
+      typeof liveEditor !== 'undefined' &&
+      liveEditor.canUse &&
+      liveEditor.canUse()
+    ) {
+      try {
+        usedLiveEditor = await liveEditor.open(file, content, frontmatterRaw);
+      } catch (e) {
+        console.warn('[FileManager] Milkdown 挂载失败，回退只读', e);
+        usedLiveEditor = false;
+      }
     }
+
+    if (!usedLiveEditor) {
+      if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+        try { await liveEditor.destroy(); } catch (_) { /* ignore */ }
+      }
+      if (content.length > LARGE && typeof ui.renderContentLarge === 'function') {
+        ui.renderContentLarge(content);
+      } else {
+        const html = markdownParser.parse(content);
+        ui.renderContent(html);
+      }
+      // 注入标题 ID（只读渲染）
+      const contentSource = document.getElementById('content-source');
+      contentSource?.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
+        if (headings[i]) el.id = headings[i].id;
+      });
+      toc.render(headings);
+      requestAnimationFrame(() => {
+        try { ui.restorePosition(file); } catch (err) {
+          console.warn('[restorePosition] 失败', err);
+        }
+      });
+    }
+
     ui.updateFilename(file.name);
     ui.updateWordCount(wordCount);
     ui.renderMetadata(file.content || '', file);
-    toc.render(headings);
-
-    // 注入标题 ID
-    const contentSource = document.getElementById('content-source');
-    contentSource?.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
-      if (headings[i]) el.id = headings[i].id;
-    });
-
-    // 阅读位置精确恢复
-    requestAnimationFrame(() => {
-      try {
-        ui.restorePosition(file);
-      } catch (err) {
-        console.warn('[restorePosition] 失败', err);
-      }
-    });
 
     storage.addToHistory(file);
     this.renderHistory();
