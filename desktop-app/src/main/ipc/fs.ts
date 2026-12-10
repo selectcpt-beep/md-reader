@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ipcMain, dialog, BrowserWindow } from 'electron';
 import { buildFileNode, isHidden, resolveSafePath, addAllowedRoot } from '../utils/path';
+import { decodeTextBytes } from '../utils/text-decode';
 
 interface WatcherEntry {
   watcher: fs.FSWatcher;
@@ -54,10 +55,12 @@ export function registerFsIpc(): void {
   // 读单个文件全文
   ipcMain.handle('fs:readFile', async (_, absPath: string): Promise<ReadFileResult> => {
     const safePath = resolveSafePath(absPath);
-    const [content, stat] = await Promise.all([
-      fs.promises.readFile(safePath, 'utf-8'),
+    const [bytes, stat] = await Promise.all([
+      fs.promises.readFile(safePath),
       fs.promises.stat(safePath),
     ]);
+    // UTF-8 解不开时按 GB18030/GBK 解码，避免中文乱码
+    const content = decodeTextBytes(bytes);
     return { content, size: stat.size, mtimeMs: stat.mtimeMs };
   });
 
