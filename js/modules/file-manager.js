@@ -68,12 +68,32 @@ class FileManager {
         const a = abs.replace(/\\/g, '/');
         return a.startsWith(r + '/') ? a.slice(r.length + 1) : a;
     }
+    // 先按 UTF-8 严格解码；解不开时按 GB18030（兼容 GBK）再试。UTF-8 能解开就一定用 UTF-8。
+    decodeText(buffer) {
+        let bytes = new Uint8Array(buffer);
+        if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+            bytes = bytes.subarray(3);
+        }
+        try {
+            return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        }
+        catch {
+            // 继续按 GB18030 试
+        }
+        try {
+            return new TextDecoder('gb18030', { fatal: true }).decode(bytes);
+        }
+        catch {
+            return new TextDecoder('utf-8').decode(bytes);
+        }
+    }
     // File 对象（拖拽 / 文件选择）→ FileReader 读取
     loadFile(file) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = (e) => {
-                const content = String(e.target?.result ?? '');
+                const result = e.target?.result;
+                const content = result instanceof ArrayBuffer ? this.decodeText(result) : String(result ?? '');
                 resolve({
                     name: file.name,
                     path: file.webkitRelativePath || file.name,
@@ -85,7 +105,7 @@ class FileManager {
                 });
             };
             reader.onerror = () => reject(new Error('文件读取失败'));
-            reader.readAsText(file);
+            reader.readAsArrayBuffer(file);
         });
     }
     async loadFiles(files) {

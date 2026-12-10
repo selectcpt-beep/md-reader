@@ -1002,6 +1002,45 @@ body:not(.has-file) .status-bar { display: none; }
   height: auto;
 }
 
+/* 文档里的 HTML：Milkdown 把 HTML 画成源码文字。含 HTML 的段落/标题前面放净化后的预览，藏起源码；
+   光标进入这一块并获得焦点时（md-html-source），反过来露出源码、藏起预览，方便修改 */
+.md-html-preview {
+  display: block;
+  white-space: normal;
+}
+.md-html-preview > :first-child {
+  margin-top: 0;
+}
+.md-html-preview > :last-child {
+  margin-bottom: 0;
+}
+.md-html-preview p[align="center"],
+.md-html-preview div[align="center"] {
+  text-align: center;
+}
+.md-html-preview img {
+  vertical-align: middle;
+}
+/* 源码里夹在 HTML 片段之间的普通文字是文本节点，display:none 选不中，所以整块字号归零，再在预览里恢复 */
+.ProseMirror .md-html-rendered:not(.md-html-source) {
+  font-size: 0;
+  line-height: 0;
+}
+.ProseMirror .md-html-rendered:not(.md-html-source) > :not(.md-html-preview) {
+  display: none;
+}
+.ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview {
+  font-size: 16px;
+  line-height: 1.7;
+}
+body[data-font-size="14"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { font-size: 14px; }
+body[data-font-size="18"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { font-size: 18px; }
+body[data-line-height="tight"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { line-height: 1.5; }
+body[data-line-height="loose"] .ProseMirror .md-html-rendered:not(.md-html-source) > .md-html-preview { line-height: 1.9; }
+.ProseMirror .md-html-rendered.md-html-source > .md-html-preview {
+  display: none;
+}
+
 .markdown-body hr {
   border: none;
   border-top: 1px solid var(--border-color);

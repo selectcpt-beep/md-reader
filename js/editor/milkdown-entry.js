@@ -2,6 +2,7 @@
 import { Crepe } from '@milkdown/crepe';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/classic-dark.css';
+import { htmlPreviewPlugin } from './html-preview.js';
 /**
  * @param {HTMLElement} root
  * @param {string} markdown
@@ -21,6 +22,8 @@ async function mount(root, markdown, opts = {}) {
             [Crepe.Feature.Latex]: false,
         },
     });
+    // 文档里的 HTML 按 HTML 显示（净化后），不再露出源码
+    crepe.editor.use(htmlPreviewPlugin);
     if (typeof opts.onChange === 'function') {
         crepe.on((listener) => {
             listener.markdownUpdated((_ctx, md) => {
