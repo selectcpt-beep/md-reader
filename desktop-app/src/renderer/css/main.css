@@ -2077,3 +2077,16 @@ body.theme-dark .milkdown .milkdown-code-block .cm-editor,
 body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   background: transparent !important;
 }
+
+/* 目录当前项：浅灰底配浅色字，看不清。改成和选中文件行一样的淡白底，字保持浅色 */
+.sidebar .toc-item.active,
+.sidebar .toc-item.active:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--glass-text, #f3f1ee);
+  border-left-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Milkdown 空标题/空块的英文占位 “Please enter...” 改成中文 */
+.milkdown .crepe-placeholder:before {
+  content: "请输入内容" !important;
+}
