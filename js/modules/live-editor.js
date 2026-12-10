@@ -93,6 +93,10 @@
             session.file.content = composeFull(md);
         }
         scheduleAutosave();
+        // 浏览器刷新会丢内存，编辑后立刻把会话存本地
+        if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+            fileManager.schedulePersistSession();
+        }
         if (typeof markdownParser !== 'undefined' && typeof ui !== 'undefined') {
             try {
                 ui.updateWordCount(markdownParser.countWords(md));
@@ -145,12 +149,24 @@
                 session.file.content = full;
             }
             else {
+                // quiet：浏览器写不了盘，至少把正文留在会话/历史上，刷新后还能恢复
                 session.file.content = full;
+                if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+                    fileManager.schedulePersistSession();
+                }
+                if (typeof storage !== 'undefined' && storage.addToHistory) {
+                    storage.addToHistory(session.file);
+                }
+                dirty = false;
+                document.body.classList.remove('is-dirty');
                 saving = false;
-                return false;
+                return true;
             }
             dirty = false;
             document.body.classList.remove('is-dirty');
+            if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+                fileManager.schedulePersistSession();
+            }
             if (!quiet)
                 toastOk(canWriteDisk ? '已保存' : '已下载修改后的文件');
             return true;
@@ -199,6 +215,26 @@
         };
         dirty = false;
         document.body.classList.remove('is-dirty');
+        // 外链：点一下就打开，不要被编辑器的链接浮条吃掉
+        if (!host._mdLinkBound) {
+            host._mdLinkBound = true;
+            host.addEventListener('click', (e) => {
+                const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (!a)
+                    return;
+                const href = a.getAttribute('href') || '';
+                if (!/^(https?:|mailto:|tel:)/i.test(href))
+                    return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (window.api && window.api.app && typeof window.api.app.openExternal === 'function') {
+                    void window.api.app.openExternal(href);
+                }
+                else {
+                    window.open(href, '_blank', 'noopener');
+                }
+            }, true);
+        }
         // 大纲：打开时先画一次，之后由 onChange 防抖刷新
         if (typeof markdownParser !== 'undefined' && typeof toc !== 'undefined') {
             const headings = markdownParser.extractHeadings(bodyMarkdown || '');
@@ -219,9 +255,32 @@
             void save();
         }
     });
-    window.addEventListener('beforeunload', () => {
-        if (dirty)
-            void save({ quiet: true });
+    window.addEventListener('beforeunload', (e) => {
+        // 先 quiet 保存到本地会话；浏览器仍可能丢未落盘内容，给一个离开提示
+        if (dirty) {
+            try {
+                void save({ quiet: true });
+            }
+            catch (_) { }
+            if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+                // 同步尽量多写一次
+                try {
+                    const sessionData = fileManager.buildOpenSession && fileManager.buildOpenSession();
+                    if (sessionData && typeof storage !== 'undefined')
+                        storage.saveSession(sessionData);
+                }
+                catch (_) { }
+            }
+            e.preventDefault();
+            e.returnValue = '';
+            return '';
+        }
+        if (typeof fileManager !== 'undefined' && fileManager.buildOpenSession && typeof storage !== 'undefined') {
+            try {
+                storage.saveSession(fileManager.buildOpenSession());
+            }
+            catch (_) { }
+        }
     });
     window.liveEditor = { open, destroy, save, isDirty, getSession, canUse };
 })();

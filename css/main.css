@@ -254,7 +254,7 @@ code, pre, kbd {
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .file-item,
@@ -262,7 +262,7 @@ code, pre, kbd {
 .history-item {
   width: 100%;
   text-align: left;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: none;
   background: transparent;
   border-radius: 6px;
@@ -272,12 +272,23 @@ code, pre, kbd {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .file-row {
   display: flex;
   align-items: center;
   border-radius: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.file-row .file-item {
+  flex: 1;
+  min-width: 0;
 }
 
 .file-row:hover {
@@ -787,9 +798,14 @@ body[data-font-size="14"] .markdown-body { font-size: 14px; }
 body[data-font-size="16"] .markdown-body { font-size: 16px; }
 body[data-font-size="18"] .markdown-body { font-size: 18px; }
 
-body[data-content-width="narrow"]  .content-wrapper { max-width: 680px; }
-body[data-content-width="comfort"] .content-wrapper { max-width: 800px; }
-body[data-content-width="wide"]    .content-wrapper { max-width: 960px; }
+@media (min-width: 641px) {
+  body[data-content-width="narrow"]  .content-wrapper { max-width: 680px; }
+  body[data-content-width="comfort"] .content-wrapper { max-width: 800px; }
+  body[data-content-width="wide"]    .content-wrapper { max-width: 960px; }
+}
+@media (max-width: 640px) {
+  body[data-content-width] .content-wrapper { max-width: none; }
+}
 
 body[data-line-height="tight"]  .markdown-body { line-height: 1.5; }
 body[data-line-height="normal"] .markdown-body { line-height: 1.7; }
@@ -997,9 +1013,14 @@ body:not(.has-file) .status-bar { display: none; }
   background: var(--bg-tertiary);
 }
 
-.markdown-body img {
+.markdown-body img,
+.md-html-preview img,
+.milkdown img {
   max-width: 100%;
   height: auto;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-secondary);
 }
 
 /* 文档里的 HTML：Milkdown 把 HTML 画成源码文字。含 HTML 的段落/标题前面放净化后的预览，藏起源码；
@@ -1705,8 +1726,37 @@ mark.search-hit.current {
 body.is-dirty #save-file-btn {
   color: var(--accent-color);
 }
-body:not(.is-editing) #save-file-btn {
+body:not(.is-editing) #save-file-btn,
+body:not(.has-file) #save-file-btn {
   opacity: 0.45;
+}
+/* 顶栏看得见的保存：不靠被隐藏的 ⋯ 菜单 */
+.toolbar-save-btn {
+  border: 1px solid rgba(127, 127, 127, 0.28);
+  background: transparent;
+  color: var(--reader-text, var(--text-primary));
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.toolbar-save-btn:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+body.is-dirty .toolbar-save-btn {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+body.theme-dark .toolbar-save-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+@media (max-width: 640px) {
+  .toolbar-save-btn {
+    padding: 6px 12px;
+    font-size: 14px;
+  }
 }
 
 /* ============================================================ */
@@ -1828,6 +1878,23 @@ body:not(.is-editing) #save-file-btn {
   .main-content {
     border-radius: 0;
     border: none;
+    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .reader-container,
+  .reader-pane,
+  .content-wrapper,
+  .milkdown-root,
+  .milkdown-host,
+  .milkdown,
+  .milkdown .ProseMirror {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .milkdown .ProseMirror {
+    padding: 0;
   }
   .sidebar {
     position: fixed;
@@ -1867,18 +1934,56 @@ body:not(.is-editing) #save-file-btn {
     display: inline-flex;
   }
 
-  /* 工具栏紧凑化 */
+  /* 工具栏两行：上行汉堡+文件名+保存+主题，下行搜索，避免互相遮挡 */
   .toolbar {
     padding: 8px 10px;
-    gap: 6px;
+    gap: 8px 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .toolbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 1;
   }
   .toolbar-right {
     gap: 4px;
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: flex-start;
+    order: 2;
+    max-width: none;
   }
+  .toolbar-right .theme-toggle,
+  .toolbar-right .toolbar-save-btn {
+    order: -1;
+  }
+  /* 实际上把保存和主题提到与左侧同一视觉行：用负 margin 不够稳，改成 grid */
+  .toolbar {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    grid-template-areas:
+      "menu file save theme"
+      "search search search search";
+    align-items: center;
+  }
+  .toolbar-left {
+    display: contents;
+  }
+  .toolbar-left .mobile-menu-btn { grid-area: menu; }
+  .toolbar-left #current-filename { grid-area: file; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar-right {
+    display: contents;
+  }
+  .toolbar-right .toolbar-save-btn { grid-area: save; }
+  .toolbar-right .theme-toggle { grid-area: theme; }
+  .toolbar-right .search-box { grid-area: search; width: 100%; min-width: 0; }
+  .toolbar-right .toolbar-more-wrap { display: none; }
   .toolbar-divider {
     display: none;
+  }
+  .mobile-menu-btn {
+    flex-shrink: 0;
   }
 
   /* 阅读样式 popover / 快捷键按钮在窄屏隐藏，腾出空间 */
@@ -1893,9 +1998,7 @@ body:not(.is-editing) #save-file-btn {
     display: none;
   }
 
-  /* 搜索框占满剩余空间 */
   .search-box {
-    flex: 1;
     min-width: 0;
   }
   .search-input {
@@ -2091,6 +2194,9 @@ body.theme-dark .toolbar .search-input {
   background: var(--reader-bg);
   border-bottom: 1px solid var(--border-color);
 }
+.doc-tabs .tab-list {
+  scroll-behavior: smooth;
+}
 .doc-tabs .tab-item {
   background: transparent;
   color: var(--text-secondary);
@@ -2130,7 +2236,11 @@ body.theme-dark .toolbar .search-input {
     padding: 36px 56px 28px;
   }
 }
-body.theme-dark .milkdown .ProseMirror {
+/* Milkdown 自带 padding:60px 120px，390 宽只剩约 120px 正文，会逐字母断行。
+   阅读/编辑共用外层 content-wrapper 的留白，这里清零。 */
+.milkdown .ProseMirror,
+body.theme-dark .milkdown .ProseMirror,
+body.theme-sepia .milkdown .ProseMirror {
   padding: 0;
 }
 
@@ -2277,3 +2387,8 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   }
 }
 
+
+body.is-dirty .mobile-save-btn {
+  color: var(--accent-color);
+  font-weight: 600;
+}

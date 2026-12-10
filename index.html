@@ -13,10 +13,10 @@
 
   <!-- highlight.js 主题样式（本地，离线） -->
   <link rel="stylesheet" href="vendor/github.min.css">
-
-  <!-- 主样式 -->
-  <link rel="stylesheet" href="css/main.css">
   <link rel="stylesheet" href="vendor/milkdown-editor.css">
+
+  <!-- 主样式放在 Milkdown 之后，才能盖住编辑器自带的 120px 左右内边距 -->
+  <link rel="stylesheet" href="css/main.css">
 
   <style>
     :root {
@@ -138,7 +138,7 @@
       <header class="toolbar">
         <div class="toolbar-left">
           <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="展开侧栏" title="展开侧栏" data-icon="menu"></button>
-          <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
+          <span id="current-filename" class="toolbar-hint">点左侧「打开文件」开始阅读</span>
         </div>
         <div class="toolbar-right">
           <div class="theme-toggle" role="group" aria-label="主题切换">
@@ -146,12 +146,13 @@
             <button class="theme-btn" data-theme="dark" aria-label="深色" data-icon="moon"></button>
           </div>
 
+          <button id="save-file-btn" class="toolbar-save-btn" type="button" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
+
           <div class="toolbar-more-wrap">
             <button id="toolbar-more-btn" class="icon-btn" aria-label="更多" title="更多" aria-expanded="false">⋯</button>
             <div id="toolbar-more-menu" class="toolbar-more-menu hidden">
               <button class="theme-btn toolbar-more-item" data-theme="sepia" aria-label="护眼">护眼</button>
               <button class="theme-btn toolbar-more-item" data-theme="auto" aria-label="跟随系统">跟随系统</button>
-              <button id="save-file-btn" class="toolbar-more-item" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
               <button id="shortcuts-btn" class="toolbar-more-item" aria-label="快捷键" title="快捷键 ?">快捷键</button>
               <button id="reading-btn" class="toolbar-more-item" aria-label="阅读样式" title="阅读样式">阅读样式</button>
             </div>
@@ -208,6 +209,7 @@
 
       <footer class="status-bar">
         <div><span id="read-progress">0%</span> 已读</div>
+        <button type="button" id="mobile-save-btn" class="mobile-meta-btn mobile-save-btn">保存</button>
         <button type="button" id="mobile-meta-btn" class="mobile-meta-btn">相关文件</button>
         <div><span id="word-count">0</span> 字</div>
       </footer>

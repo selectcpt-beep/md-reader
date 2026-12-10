@@ -32,6 +32,10 @@ class TOC {
             const heading = this.headings[index];
             if (heading)
                 this.scrollToHeading(heading.id, index);
+            // 手机：点目录后收起抽屉，否则仍盖住正文
+            if (typeof ui !== 'undefined' && typeof ui.closeMobileDrawer === 'function') {
+                ui.closeMobileDrawer();
+            }
         });
     }
     render(headings) {
