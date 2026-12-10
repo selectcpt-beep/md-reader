@@ -1656,6 +1656,9 @@ mark.search-hit.current {
 .milkdown-root .milkdown,
 .milkdown-host .milkdown {
   --crepe-color-background: transparent;
+  /* Milkdown 自带深色主题的浅米色字；改为跟随当前阅读主题的正文色，浅色底上也看得清 */
+  --crepe-color-on-background: var(--reader-text, var(--text-primary));
+  --crepe-color-on-surface: var(--reader-text, var(--text-primary));
 }
 body.is-editing #content-source {
   padding: 28px 48px 48px;
@@ -1883,4 +1886,28 @@ body:not(.is-editing) #save-file-btn {
     flex: 1;
     min-width: 120px;
   }
+}
+
+/* ============================================================ */
+/* 2026-12-10 实机核对：侧栏与预览稿不一致的三处                   */
+/* ============================================================ */
+/* 侧栏顶部标签条被后面的「标签页栏」规则刷成浅灰，浅色字看不见 */
+.sidebar .tab-bar {
+  background: transparent;
+}
+/* 三个按钮带图标、字号 14，挤在一起时中文一字一行竖排；对齐预览稿 */
+.sidebar .panel-actions .btn {
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 10px 4px;
+  border-radius: 10px;
+}
+.sidebar .panel-actions .btn > [data-icon],
+.sidebar .panel-actions .btn > .icon {
+  display: none;
+}
+/* 选中的文件行用了浅色主题的浅灰底，配浅色字看不清文件名 */
+.sidebar .file-row.active,
+.sidebar .file-row.active:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
