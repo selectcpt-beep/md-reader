@@ -213,4 +213,13 @@ export function matchContainerOpen(text) {
 export function isContainerClose(text) {
     return CONTAINER_CLOSE_RE.test(text || '');
 }
+// ---- 表上缝隙双击落点（milkdown-entry.js 用）----
+// 点在表格上方的缝隙里时，按点击点离上一块、离表格的距离选落点：
+// dUp 是点到上一块底边的距离，dDown 是点到表格顶边的距离。
+// 离表格近 → 'insert'：在表前插一个空段落、光标进段落（不缀标题、不进表头）；
+// 离上一块近 → 'prevEnd'：落上一块末尾。
+// 平局算离表近：宁可插段落，也不要悄悄缀到标题末尾。
+export function pickGapLanding(dUp, dDown) {
+    return dDown <= dUp ? 'insert' : 'prevEnd';
+}
 //# sourceMappingURL=plugin-utils.js.map

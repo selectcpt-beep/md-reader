@@ -189,7 +189,10 @@
                 session.file.content = full;
             }
             else {
-                // quiet：浏览器写不了盘，至少把正文留在会话/历史上，刷新后还能恢复
+                // quiet：浏览器写不了盘，至少把正文留在会话/历史上，刷新后还能恢复。
+                // 注意：这里不要清 dirty——草稿只是存进了本地会话，没写回磁盘，
+                // 改动仍是“未保存”的；清掉 dirty 会让放弃更改误判“没有未保存的更改”
+                // （见 canDiscardChanges），已编辑标记也会提前消失。
                 session.file.content = full;
                 if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
                     fileManager.schedulePersistSession();
@@ -197,8 +200,6 @@
                 if (typeof storage !== 'undefined' && storage.addToHistory) {
                     storage.addToHistory(session.file);
                 }
-                dirty = false;
-                document.body.classList.remove('is-dirty');
                 saving = false;
                 return true;
             }
@@ -303,6 +304,8 @@
                 // 双击落在表格外、但光标被 ProseMirror 探进表头时，把光标拉回表格外。
                 // 默认已是编辑态，ProseMirror 自己的双击选词先跑，跑完这里再纠正；
                 // 点在单元格里、光标本来就不在表里时它什么都不做，正常选词不受影响。
+                // 双击传 allowInsert=true：点在表上缝隙里时按上下位置选落点，离表近
+                // 就在表前插一个空段落（不缀标题、不进表头），离上一块近才落上一块末尾。
                 // 注意：双击选词会在 dblclick 事件派发完之后才最终落稳（浏览器默认
                 // 选词动作），同步纠正会被事后落稳的选词盖回去（探针 debug11/debug12
                 // 已证实：同步纠正后选区又回到“说明”词选上）。所以同步纠正一次，再约
@@ -311,14 +314,14 @@
                 e.preventDefault();
                 try {
                     if (typeof session.instance.fixTableLeak === 'function') {
-                        session.instance.fixTableLeak(e.clientX, e.clientY);
+                        session.instance.fixTableLeak(e.clientX, e.clientY, false, true);
                     }
                 }
                 catch (_) { }
                 setTimeout(() => {
                     try {
                         if (session && session.instance && typeof session.instance.fixTableLeak === 'function') {
-                            session.instance.fixTableLeak(e.clientX, e.clientY);
+                            session.instance.fixTableLeak(e.clientX, e.clientY, false, true);
                         }
                     }
                     catch (_) { }
@@ -391,11 +394,13 @@
         }
         catch (_) { }
     }
-    // 能不能放弃更改：正在编辑、有改动、且有原文快照可回
+    // 能不能放弃更改：有原文快照、且当前内容和原文不一样。
+    // 注意：不能拿 dirty 当门——800ms 静默自动保存会把改过的内容写进
+    // file.content 并清掉 dirty（草稿只存进了本地会话，没写回磁盘），那时
+    // dirty 是 false、内容却和原文不一样，门一关就弹出“没有未保存的更改”，
+    // 内容也回不去（2026-12-11 实测）。所以只按内容比对。
     function canDiscardChanges() {
         if (!session || !session.file)
-            return false;
-        if (!dirty)
             return false;
         const orig = session.file.originalContent;
         if (orig == null)
