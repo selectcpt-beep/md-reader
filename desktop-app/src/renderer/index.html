@@ -97,7 +97,7 @@
     <!-- 左侧边栏 -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <h1 class="app-title"><span class="app-logo" data-icon="book-open"></span>MD Reader</h1>
+        <h1 class="app-title">MD Reader</h1>
         <button id="toggle-sidebar" class="icon-btn" aria-label="折叠侧栏" data-icon="panel-left"></button>
       </div>
 
@@ -115,6 +115,7 @@
             <button id="clear-files-btn" class="btn btn-danger hidden"><span data-icon="x"></span>清空</button>
           </div>
           <input type="file" id="file-input" accept=".md,.markdown,.txt" multiple hidden>
+          <input type="file" id="folder-input" webkitdirectory multiple hidden>
           <div id="file-tree" class="file-list"></div>
         </div>
 
@@ -207,6 +208,7 @@
 
       <footer class="status-bar">
         <div><span id="read-progress">0%</span> 已读</div>
+        <button type="button" id="mobile-meta-btn" class="mobile-meta-btn">相关文件</button>
         <div><span id="word-count">0</span> 字</div>
       </footer>
 
@@ -215,7 +217,7 @@
     <!-- 右侧元数据面板 -->
     <aside id="meta-panel" class="meta-panel hidden">
       <div class="meta-header">
-        <h2 class="meta-title"><span data-icon="file-text"></span>元数据</h2>
+        <h2 class="meta-title">元数据</h2>
         <button id="toggle-meta" class="icon-btn" aria-label="收起元数据" data-icon="panel-right"></button>
       </div>
       <div id="meta-content" class="meta-content"></div>
@@ -302,6 +304,7 @@
   <script src="js/modules/file-manager.js"></script>
   <script src="js/modules/command-palette.js"></script>
   <script src="js/modules/ui.js"></script>
+  <script src="js/browser-api.js"></script>
   <script src="js/app.js"></script>
 
 </body>

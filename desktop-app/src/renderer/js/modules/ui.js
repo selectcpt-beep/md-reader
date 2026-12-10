@@ -119,31 +119,30 @@ class TabManager {
   }
 
   addOrActivateTab(file) {
-    // 查找是否已打开
+    // 只同步标签条。不要在这里再去打开文件：打开文件的流程自己会调用这里，
+    // 再调 activateTab 会把文件对象当成序号，点标签就切不过去，还会互相调用。
     const existing = this.tabs.findIndex(t => t.file && fileManager.storageKey(t.file) === fileManager.storageKey(file));
     if (existing >= 0) {
-      this.activateTab(existing);
-      return;
+      this.activeTab = existing;
+    } else {
+      const tab = { file, element: null };
+      this.tabs.push(tab);
+      this.activeTab = this.tabs.length - 1;
     }
-    const tab = { file, element: null };
-    this.tabs.push(tab);
-    this.activateTab(this.tabs.length - 1);
-    // 新开的标签要画出来，否则标签条出现时是空的（原来只在关闭标签时才重画）
     this.render();
   }
 
   activateTab(idx) {
     if (idx < 0 || idx >= this.tabs.length) return;
     this.activeTab = idx;
-    this.tabs.forEach((t, i) => {
-      t.element?.classList.toggle('active', i === idx);
-    });
     const tab = this.tabs[idx];
     if (tab.isEmpty) {
       this.ui.showEmptyState();
-    } else {
-      fileManager.openFile(tab.file);
+      this.render();
+      return;
     }
+    // 标签里存的是文件对象。openFile 要的是列表序号，所以走 openLocalFile。
+    void fileManager.openLocalFile(tab.file);
   }
 
   closeTab(idx) {
@@ -231,6 +230,13 @@ class UI {
       e.target.value = '';
     });
 
+    document.getElementById('folder-input')?.addEventListener('change', async (e) => {
+      if (!e.target.files.length) return;
+      const loaded = await fileManager.loadFiles(e.target.files);
+      if (loaded.length) await fileManager.openLocalFile(loaded[0]);
+      e.target.value = '';
+    });
+
     // 远程模式：上传
     document.getElementById('upload-btn')?.addEventListener('click', () => {
       document.getElementById('file-input').click();
@@ -297,8 +303,19 @@ class UI {
     document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
     document.getElementById('toggle-meta').addEventListener('click', () => {
       const panel = document.getElementById('meta-panel');
+      if (window.matchMedia('(max-width: 640px)').matches) {
+        panel.classList.remove('hidden');
+        panel.classList.toggle('mobile-sheet-open');
+        this.metaPanelClosedByUser = !panel.classList.contains('mobile-sheet-open');
+        return;
+      }
       panel.classList.toggle('hidden');
       this.metaPanelClosedByUser = panel.classList.contains('hidden');
+    });
+    document.getElementById('mobile-meta-btn')?.addEventListener('click', () => {
+      const panel = document.getElementById('meta-panel');
+      panel.classList.remove('hidden');
+      panel.classList.toggle('mobile-sheet-open');
     });
     document.getElementById('save-file-btn')?.addEventListener('click', () => {
       if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
@@ -714,14 +731,13 @@ class UI {
     };
     if (metaTitle) {
       const label = TITLE[docType] || '详情';
-      metaTitle.innerHTML = `<span data-icon="file-text"></span>${label}`;
-      if (typeof Icons !== 'undefined') Icons.hydrate(metaTitle);
+      metaTitle.textContent = label;
     }
 
     if (docType === 'plain') {
       // 普通 MD：右侧是三块浮板里的「相关文件」。没有其他文件时也留着这一栏，保持预览稿的三栏。
       const html = this.renderRelatedFiles(file);
-      metaContent.innerHTML = html || `<div class="related-files"><h3 class="related-title">相关文件</h3><p class="related-empty">没有其他文件</p></div>`;
+      metaContent.innerHTML = html || `<div class="related-files"><p class="related-empty">没有其他文件</p></div>`;
       if (!this.metaPanelClosedByUser) metaPanel.classList.remove('hidden');
     } else {
       // skill / agent / hook：右侧展示结构化详情卡（文件信息 / 属性 / 工作流）
@@ -791,7 +807,7 @@ class UI {
       });
     }, 0);
 
-    return `<div class="related-files"><h3 class="related-title">相关文件</h3>${sections}</div>`;
+    return `<div class="related-files">${sections}</div>`;
   }
 
   updateFilename(name) {

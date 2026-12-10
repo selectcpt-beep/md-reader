@@ -49,10 +49,20 @@
     }, TOC_DEBOUNCE_MS);
   }
 
+  function composeFull(body) {
+    const front = (session && session.frontmatterRaw) || '';
+    if (!front) return body || '';
+    return front.endsWith('\n') ? front + (body || '') : front + '\n' + (body || '');
+  }
+
   async function destroy() {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
+    }
+    // 切换文件、清空、关闭前，把还没写回磁盘的改动先存上
+    if (dirty) {
+      await save({ quiet: true });
     }
     if (tocTimer) {
       clearTimeout(tocTimer);
@@ -71,36 +81,64 @@
     dirty = true;
     document.body.classList.add('is-dirty');
     if (session && session.file) {
-      session.file.content = md;
-      // 若正文前面去掉过 frontmatter，保存时要拼回去
       session.workingMarkdown = md;
+      // 内存里的文件内容要带上开头的 frontmatter，否则切走再回来会丢掉
+      session.file.content = composeFull(md);
     }
+    scheduleAutosave();
     if (typeof markdownParser !== 'undefined' && typeof ui !== 'undefined') {
       try { ui.updateWordCount(markdownParser.countWords(md)); } catch (_) {}
     }
   }
 
-  async function save() {
+  function scheduleAutosave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      if (dirty) void save({ quiet: true });
+    }, 800);
+  }
+
+  function downloadMarkdown(filename, content) {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || '未命名.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function save(opts) {
+    const quiet = opts && opts.quiet;
     if (!session || !session.file) {
-      toastErr('没有可保存的文件');
-      return false;
-    }
-    if (!session.file.absPath) {
-      toastErr('当前文件没有磁盘路径，无法写回（拖入的临时文件请先放到文件夹里再打开）');
+      if (!quiet) toastErr('没有可保存的文件');
       return false;
     }
     if (saving) return false;
     saving = true;
     try {
       const body = session.instance ? session.instance.getMarkdown() : (session.workingMarkdown || '');
-      const front = session.frontmatterRaw || '';
-      const full = front ? (front.endsWith('\n') ? front + body : front + '\n' + body) : body;
-      const result = await window.api.fs.writeFile(session.file.absPath, full);
-      session.file.content = full;
-      session.file.size = result.size;
+      const full = composeFull(body);
+      const canWriteDisk = session.file.absPath && window.api && window.api.fs && typeof window.api.fs.writeFile === 'function' && window.api.fs.canWriteDisk !== false;
+      if (canWriteDisk) {
+        const result = await window.api.fs.writeFile(session.file.absPath, full);
+        session.file.content = full;
+        session.file.size = result && result.size ? result.size : full.length;
+      } else if (!quiet) {
+        // 手机浏览器、或拖进来但没有磁盘路径的文件：下载一份改过的文件
+        downloadMarkdown(session.file.name, full);
+        session.file.content = full;
+      } else {
+        session.file.content = full;
+        saving = false;
+        return false;
+      }
       dirty = false;
       document.body.classList.remove('is-dirty');
-      toastOk('已保存');
+      if (!quiet) toastOk(canWriteDisk ? '已保存' : '已下载修改后的文件');
       return true;
     } catch (e) {
       console.error('[live-editor] save', e);
@@ -169,6 +207,10 @@
       e.preventDefault();
       void save();
     }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    if (dirty) void save({ quiet: true });
   });
 
   window.liveEditor = { open, destroy, save, isDirty, getSession, canUse };

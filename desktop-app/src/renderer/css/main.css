@@ -766,11 +766,10 @@ code, pre, kbd {
 
 /* 内容区域 */
 .content-wrapper {
-  padding: 40px;
-  /* 文末留出接近一屏的空白，点目录最后几项时标题才能滚到阅读区顶部 */
-  padding-bottom: max(40px, 85vh);
-  max-width: 800px;
-  margin: 0 auto;
+  /* 阅读和编辑共用同一左边界：从中间板左边 56px 开始，靠左排，不再 800px 居中 */
+  padding: 36px 56px 28px;
+  max-width: none;
+  margin: 0;
 }
 
 /* 空状态时整屏居中 */
@@ -1662,9 +1661,8 @@ mark.search-hit.current {
   --crepe-color-on-background: var(--reader-text, var(--text-primary));
   --crepe-color-on-surface: var(--reader-text, var(--text-primary));
 }
-body.is-editing #content-source {
-  padding: 28px 48px 48px;
-}
+/* 编辑态内边距见下方与阅读态共用的 36px 56px 28px */
+
 body.is-dirty #save-file-btn {
   color: var(--accent-color);
 }
@@ -1794,22 +1792,25 @@ body:not(.is-editing) #save-file-btn {
   }
   .sidebar {
     position: fixed;
-    left: 8px;
-    top: 8px;
-    height: calc(100vh - 16px);
-    width: 280px;
+    left: 0;
+    top: 0;
+    height: 100%;
+    width: min(300px, 86vw);
     z-index: 50;
-    transform: translateX(calc(-100% - 16px));
+    transform: translateX(-105%);
     transition: transform 0.22s ease;
     box-shadow: var(--glass-shadow);
+    /* 抽屉盖在正文上，底色加实，避免背后正文透上来叠字。模糊半径不动。 */
+    background: rgba(12, 12, 14, 0.96);
   }
-  .sidebar.mobile-open {
+  .sidebar.mobile-open,
+  .sidebar.collapsed.mobile-open {
     transform: translateX(0);
   }
   .sidebar.collapsed {
-    width: 280px;
-    margin-left: -1px;
-    transform: translateX(-100%);
+    width: min(300px, 86vw);
+    margin-left: 0;
+    transform: translateX(-105%);
   }
 
   /* 显示遮罩：仅窄屏抽屉模式；visible 类由 JS 同步，不在宽屏生效 */
@@ -1872,6 +1873,22 @@ body:not(.is-editing) #save-file-btn {
     z-index: 45;
     border-radius: 12px 12px 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+  }
+
+  /* 小屏正文留白：上下 24、左右 16，避免 390 宽时两边各 40px */
+  .content-wrapper,
+  body.is-editing #content-source,
+  body.theme-dark.is-editing #content-source {
+    padding: 24px 16px;
+  }
+
+  /* 手机上底部相关文件默认不盖住正文，由底栏按钮打开 */
+  .meta-panel:not(.mobile-sheet-open) {
+    transform: translateY(110%);
+    pointer-events: none;
+  }
+  .meta-panel.mobile-sheet-open {
+    transform: translateY(0);
   }
 
   /* 状态栏紧凑 */
@@ -1951,6 +1968,18 @@ body:not(.is-editing) #save-file-btn {
 #current-filename.toolbar-hint {
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+/* 侧栏收起后去掉板间距和外圈左边留白，阅读区贴到窗口左沿 */
+@media (min-width: 641px) {
+  .app-container:has(> #sidebar.collapsed) {
+    padding-left: 0;
+    column-gap: 0;
+  }
+  .app-container:has(> #sidebar.collapsed) .main-content {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
 }
 
 /* 桌面端侧栏展开时，顶栏左边不放汉堡；侧栏收起后它是再次展开的入口 */
@@ -2035,7 +2064,8 @@ body.theme-dark .toolbar .search-input {
 
 /* 正文位置：Milkdown 自带左右 120px 内边距，再叠加外层 48px 和 800px 居中，正文被挤到中间。
    预览稿正文从中间板左边约 56px 处开始、靠左排。只在深色主题下对齐预览稿；浅色/羊皮纸保留原来的居中行宽。 */
-body.theme-dark.is-editing #content-source {
+/* 编辑态不再另设左边距，和上面阅读态的 56px 左边界一致 */
+body.is-editing #content-source {
   max-width: none;
   margin: 0;
   padding: 36px 56px 28px;
@@ -2097,11 +2127,9 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 .toolbar-more-wrap {
   position: relative;
 }
+/* 预览稿顶栏右边只有浅色、深色和搜索，不放 ⋯ */
 #toolbar-more-btn {
-  min-width: 32px;
-  font-size: 18px;
-  line-height: 1;
-  letter-spacing: 1px;
+  display: none;
 }
 .toolbar-more-menu {
   position: absolute;
@@ -2145,7 +2173,7 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 #content-source::after {
   content: "";
   display: block;
-  height: 75vh;
+  height: 65vh;
   pointer-events: none;
 }
 
@@ -2165,4 +2193,60 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   padding: 10px 8px 4px 8px;
   color: rgba(183, 179, 173, 0.9);
   font-size: 12px;
+}
+
+
+/* 预览稿的代码块没有左侧行号 */
+.milkdown .milkdown-code-block .cm-gutters {
+  display: none !important;
+}
+
+
+.mobile-meta-btn {
+  display: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .mobile-meta-btn { display: inline-flex; }
+  .meta-panel {
+    transition: transform 0.22s ease;
+  }
+}
+
+/* 小屏正文留白放在最后，避免被后面的编辑态 56px 盖掉 */
+@media (max-width: 640px) {
+  .content-wrapper,
+  body.is-editing #content-source,
+  body.theme-dark.is-editing #content-source {
+    padding: 24px 16px;
+  }
+}
+
+@media (min-width: 641px) {
+  #sidebar.collapsed {
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    flex: 0 0 0 !important;
+    opacity: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-width: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .meta-panel,
+  .meta-panel.mobile-sheet-open {
+    left: 0;
+    right: 0;
+    width: 100% !important;
+    background: rgba(12, 12, 14, 0.96);
+  }
 }

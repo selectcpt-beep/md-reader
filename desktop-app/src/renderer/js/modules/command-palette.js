@@ -111,7 +111,11 @@ const cmdPalette = (() => {
       { label: '主题：护眼', hint: '3', action: () => { ui.applyTheme('sepia'); ui.saveConfig(); } },
       { label: '主题：跟随系统', hint: '4', action: () => { ui.applyTheme('auto'); ui.saveConfig(); } },
       { label: '切换侧栏', hint: 's', action: () => document.getElementById('sidebar').classList.toggle('collapsed') },
-      { label: '切换元数据栏', hint: 'm', action: () => document.getElementById('meta-panel').classList.toggle('hidden') },
+      { label: '切换元数据栏', hint: 'm', action: () => {
+        const panel = document.getElementById('meta-panel');
+        panel.classList.toggle('hidden');
+        if (typeof ui !== 'undefined') ui.metaPanelClosedByUser = panel.classList.contains('hidden');
+      } },
       { label: '打开快捷键面板', hint: '?', action: () => document.getElementById('shortcuts-modal')?.classList.remove('hidden') },
       { label: '聚焦搜索框', hint: '/', action: () => document.getElementById('search-input')?.focus() },
       { label: '清空阅读历史', action: () => { if (confirm('清空所有历史？')) { storage.clearHistory(); fileManager.renderHistory(); } } },

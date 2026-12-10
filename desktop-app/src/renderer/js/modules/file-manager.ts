@@ -23,6 +23,13 @@ class FileManager {
 
   // 原生对话框选择文件夹 → 递归扫描 → 生成文件树
   async pickAndLoadFolder(): Promise<void> {
+    // 浏览器（手机）没有桌面的选文件夹对话框，改用网页自己的文件夹选择
+    if (!window.api || !window.api.fs || window.api.browser) {
+      const input = document.getElementById('folder-input') as HTMLInputElement | null;
+      if (input) input.click();
+      else toast.error('这个浏览器不能选文件夹，请用「打开文件」');
+      return;
+    }
     try {
       const { canceled, folderPath } = await window.api.fs.pickFolder();
       if (canceled || !folderPath) return;

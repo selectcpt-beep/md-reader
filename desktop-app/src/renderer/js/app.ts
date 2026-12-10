@@ -37,9 +37,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   fileManager.renderHistory();
 
-  // 系统文件关联 / 二次实例传递的文件（S5）
-  window.api.app.onOpenFile((filePath) => {
-    document.body.classList.remove('is-empty');
-    void fileManager.openExternalFile(filePath);
-  });
+  // 系统文件关联 / 二次实例传递的文件（S5）。浏览器里没有桌面接口，跳过。
+  if (window.api && window.api.app && typeof window.api.app.onOpenFile === 'function') {
+    window.api.app.onOpenFile((filePath) => {
+      document.body.classList.remove('is-empty');
+      void fileManager.openExternalFile(filePath);
+    });
+  }
 });
