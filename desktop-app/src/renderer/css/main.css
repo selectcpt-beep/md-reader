@@ -1809,6 +1809,8 @@ body:not(.is-editing) #save-file-btn {
   }
   .sidebar.collapsed {
     width: min(300px, 86vw);
+    max-width: none;
+    opacity: 1;
     margin-left: 0;
     transform: translateX(-105%);
   }
@@ -1873,6 +1875,7 @@ body:not(.is-editing) #save-file-btn {
     z-index: 45;
     border-radius: 12px 12px 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+    background: rgba(12, 12, 14, 0.96);
   }
 
   /* 小屏正文留白：上下 24、左右 16，避免 390 宽时两边各 40px */
@@ -1935,10 +1938,13 @@ body:not(.is-editing) #save-file-btn {
 /* 2026-12-10 界面重排：按黑色毛玻璃预览稿排成三块浮板              */
 /* 预览稿：左/右 250 宽毛玻璃，板间距 12，外圈留白 14；              */
 /* 中间深色实底，顶栏一行：左文件名，右 ☀ ☾ + 搜索文档              */
+/* 250px 只给桌面。手机上侧栏抽屉和底部弹出各用自己的宽度。          */
 /* ============================================================ */
-.sidebar,
-.meta-panel {
-  width: 250px;
+@media (min-width: 641px) {
+  .sidebar,
+  .meta-panel {
+    width: 250px;
+  }
 }
 
 /* 顶栏一行：左边原来汉堡、保存、文件名三个块级按钮竖着叠成三行，改成横排 */
@@ -1979,6 +1985,19 @@ body:not(.is-editing) #save-file-btn {
   .app-container:has(> #sidebar.collapsed) .main-content {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
+  }
+  /* 只在桌面把收起的侧栏压成 0。手机抽屉靠位移藏起，不能把宽度压没。 */
+  #sidebar.collapsed {
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    flex: 0 0 0;
+    opacity: 0;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
 }
 
@@ -2064,11 +2083,13 @@ body.theme-dark .toolbar .search-input {
 
 /* 正文位置：Milkdown 自带左右 120px 内边距，再叠加外层 48px 和 800px 居中，正文被挤到中间。
    预览稿正文从中间板左边约 56px 处开始、靠左排。只在深色主题下对齐预览稿；浅色/羊皮纸保留原来的居中行宽。 */
-/* 编辑态不再另设左边距，和上面阅读态的 56px 左边界一致 */
-body.is-editing #content-source {
-  max-width: none;
-  margin: 0;
-  padding: 36px 56px 28px;
+/* 编辑态不再另设左边距，和上面阅读态的 56px 左边界一致。小屏留白另由手机规则决定。 */
+@media (min-width: 641px) {
+  body.is-editing #content-source {
+    max-width: none;
+    margin: 0;
+    padding: 36px 56px 28px;
+  }
 }
 body.theme-dark .milkdown .ProseMirror {
   padding: 0;
@@ -2217,36 +2238,3 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   }
 }
 
-/* 小屏正文留白放在最后，避免被后面的编辑态 56px 盖掉 */
-@media (max-width: 640px) {
-  .content-wrapper,
-  body.is-editing #content-source,
-  body.theme-dark.is-editing #content-source {
-    padding: 24px 16px;
-  }
-}
-
-@media (min-width: 641px) {
-  #sidebar.collapsed {
-    width: 0 !important;
-    min-width: 0 !important;
-    max-width: 0 !important;
-    flex: 0 0 0 !important;
-    opacity: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border-width: 0 !important;
-    overflow: hidden !important;
-    pointer-events: none !important;
-  }
-}
-
-@media (max-width: 640px) {
-  .meta-panel,
-  .meta-panel.mobile-sheet-open {
-    left: 0;
-    right: 0;
-    width: 100% !important;
-    background: rgba(12, 12, 14, 0.96);
-  }
-}
