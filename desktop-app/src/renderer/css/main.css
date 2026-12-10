@@ -996,21 +996,87 @@ body:not(.has-file) .status-bar { display: none; }
   text-decoration: underline;
 }
 
-.markdown-body table {
+.markdown-body table,
+.ProseMirror table,
+.milkdown .milkdown-table-block table {
   border-collapse: collapse;
   width: 100%;
   margin: 1em 0;
+  table-layout: auto !important;
+  width: max-content !important;
+  min-width: 100%;
+  overflow: visible !important;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 .markdown-body th,
-.markdown-body td {
+.markdown-body td,
+.ProseMirror th,
+.ProseMirror td,
+.milkdown .milkdown-table-block th,
+.milkdown .milkdown-table-block td,
+.ProseMirror th p,
+.ProseMirror td p,
+.milkdown .milkdown-table-block th p,
+.milkdown .milkdown-table-block td p {
   border: 1px solid var(--border-color);
   padding: 8px 12px;
   text-align: left;
+  /* 盖住 .ProseMirror { overflow-wrap:break-word; white-space:break-spaces }，避免表头被拆成字母 */
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  hyphens: manual;
+  min-width: 0;
+  vertical-align: top;
+}
+.markdown-body th,
+.markdown-body td,
+.ProseMirror th,
+.ProseMirror td,
+.milkdown .milkdown-table-block th,
+.milkdown .milkdown-table-block td {
+  border: 1px solid var(--border-color);
 }
 
-.markdown-body th {
+.markdown-body th,
+.milkdown .milkdown-table-block th,
+.ProseMirror th {
   background: var(--bg-tertiary);
+}
+
+/* 表格容器：超出时横向滚动，右侧淡出提示还可滑动 */
+.ProseMirror .tableWrapper,
+.milkdown .milkdown-table-block,
+.markdown-body .table-wrap {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.ProseMirror .tableWrapper.is-scrollable,
+.milkdown .milkdown-table-block.is-scrollable {
+  background:
+    linear-gradient(to right, var(--reader-bg, var(--bg-primary)) 85%, transparent) left center / 24px 100% no-repeat,
+    linear-gradient(to left, var(--reader-bg, var(--bg-primary)) 85%, transparent) right center / 28px 100% no-repeat;
+  background-attachment: local, local;
+}
+.ProseMirror .tableWrapper.is-scrollable::after,
+.milkdown .milkdown-table-block.is-scrollable::after {
+  content: "左右滑动看更多列";
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  margin: 4px 0 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  pointer-events: none;
 }
 
 .markdown-body img,
@@ -1907,6 +1973,13 @@ body.theme-dark .toolbar-save-btn {
     transition: transform 0.22s ease;
     box-shadow: var(--glass-shadow);
     /* 抽屉盖在正文上，底色加实，避免背后正文透上来叠字。模糊半径不动。 */
+    background: var(--glass-panel-dense, rgba(12, 12, 14, 0.96));
+    color: var(--glass-text);
+  }
+  body:not(.theme-dark):not(.theme-sepia) .sidebar {
+    background: rgba(255, 255, 255, 0.98);
+  }
+  body.theme-dark .sidebar {
     background: rgba(12, 12, 14, 0.96);
   }
   .sidebar.mobile-open,
@@ -2017,6 +2090,13 @@ body.theme-dark .toolbar-save-btn {
     z-index: 45;
     border-radius: 12px 12px 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+    background: var(--glass-panel-dense, rgba(12, 12, 14, 0.96));
+    color: var(--glass-text);
+  }
+  body:not(.theme-dark):not(.theme-sepia) .meta-panel {
+    background: rgba(255, 255, 255, 0.98);
+  }
+  body.theme-dark .meta-panel {
     background: rgba(12, 12, 14, 0.96);
   }
 
@@ -2251,40 +2331,52 @@ body.theme-dark .milkdown .milkdown-code-block {
   padding: 14px 16px;
 }
 
-/* 表格：预览稿只有横向细分隔线，没有竖线和表头底色 */
-/* Milkdown 默认 table-layout:fixed，390 宽五列表会逐字母断行；改回 auto 并保留横向滚动 */
-.ProseMirror table,
-.milkdown .milkdown-table-block table {
-  table-layout: auto;
-  width: max-content;
-  min-width: 100%;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-.ProseMirror .tableWrapper,
-.milkdown .milkdown-table-block {
-  overflow-x: auto;
-  max-width: 100%;
-}
-.ProseMirror th,
-.ProseMirror td,
-.milkdown .milkdown-table-block th,
-.milkdown .milkdown-table-block td {
-  white-space: nowrap;
-}
+/* 表格：深色主题对齐预览稿（只有横向细分隔线） */
 body.theme-dark .milkdown .milkdown-table-block th,
-body.theme-dark .milkdown .milkdown-table-block td {
+body.theme-dark .milkdown .milkdown-table-block td,
+body.theme-dark .ProseMirror th,
+body.theme-dark .ProseMirror td,
+body.theme-dark .markdown-body th,
+body.theme-dark .markdown-body td {
   border: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding: 10px 12px;
 }
 body.theme-dark .markdown-body th,
-body.theme-dark .markdown-body td {
-  border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-body.theme-dark .markdown-body th {
+body.theme-dark .milkdown .milkdown-table-block th,
+body.theme-dark .ProseMirror th {
   background: transparent;
+}
+
+/* 手机：按词换行、列宽按内容；尽量五列同屏。不拆字母；放不下横滑并提示 */
+@media (max-width: 640px) {
+  .ProseMirror table,
+  .milkdown .milkdown-table-block table,
+  .markdown-body table {
+    table-layout: auto !important;
+    width: max-content !important;
+    min-width: 100%;
+    overflow: visible !important;
+  }
+  .ProseMirror th,
+  .ProseMirror td,
+  .milkdown .milkdown-table-block th,
+  .milkdown .milkdown-table-block td,
+  .markdown-body th,
+  .markdown-body td,
+  .ProseMirror th p,
+  .ProseMirror td p,
+  .milkdown .milkdown-table-block th p,
+  .milkdown .milkdown-table-block td p {
+    padding: 5px 3px;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: normal !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    /* 软上限只在空格处换行；单个单词超出时单元格被撑开，整表横滑 */
+    max-width: 8.5em;
+  }
 }
 
 /* 左栏：选中文件左侧的蓝色竖条、蓝色标志，预览稿里没有 */
@@ -2347,7 +2439,7 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
   text-align: left;
   border: 0;
   background: transparent;
-  color: #f3f1ee;
+  color: var(--glass-text, #f3f1ee);
   font-size: 13px;
   line-height: 1.4;
   padding: 8px 10px;
@@ -2369,7 +2461,7 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 
 .related-empty {
   margin: 8px 0 0;
-  color: rgba(243, 241, 238, 0.55);
+  color: var(--glass-text-muted, rgba(243, 241, 238, 0.55));
   font-size: 13px;
 }
 
@@ -2412,3 +2504,68 @@ body.is-dirty .mobile-save-btn {
   color: var(--accent-color);
   font-weight: 600;
 }
+
+
+/* GitHub 提示块 > [!NOTE] 等：装饰层，不改原文 */
+.ProseMirror .md-alert,
+.milkdown .md-alert {
+  border: 1px solid var(--border-color);
+  border-left-width: 4px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 1em 0;
+  background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
+}
+.ProseMirror .md-alert-note { border-left-color: #3b82f6; }
+.ProseMirror .md-alert-tip { border-left-color: #22c55e; }
+.ProseMirror .md-alert-important { border-left-color: #a855f7; }
+.ProseMirror .md-alert-warning { border-left-color: #f59e0b; }
+.ProseMirror .md-alert-caution { border-left-color: #ef4444; }
+.ProseMirror .md-alert-prefix-hidden {
+  /* 藏起 [!NOTE] 原文前缀，标题由 .md-alert-title 显示 */
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+  letter-spacing: -0.5em;
+  speak: never;
+}
+.ProseMirror .md-alert > .md-alert-title,
+.ProseMirror .md-alert .md-alert-title {
+  display: block;
+  margin: 0 0 6px;
+  font-weight: 700;
+  font-size: 0.95em;
+  line-height: 1.4;
+  color: var(--text-primary);
+  letter-spacing: normal;
+}
+
+/* 标题锚点 {#id}：阅读时藏起，保存仍在原文 */
+.ProseMirror .md-heading-anchor-hidden {
+  font-size: 0 !important;
+  color: transparent !important;
+  letter-spacing: -1em;
+  speak: never;
+}
+
+/* 有序列表：序号与正文贴紧，避免 label 过宽脱节 */
+.milkdown .milkdown-list-item-block li .label-wrapper {
+  width: auto;
+  min-width: 1.5em;
+  max-width: 3em;
+  flex-shrink: 0;
+}
+.milkdown .milkdown-list-item-block li .label-wrapper .label {
+  width: auto;
+  min-width: 1.25em;
+  padding-right: 2px;
+}
+.milkdown .milkdown-list-item-block > .list-item {
+  gap: 6px;
+}
+
+/* 顶栏「样式 / 键位」在窄屏可缩略 */
+@media (max-width: 640px) {
+  .toolbar-shortcuts-btn { display: none; }
+}
+

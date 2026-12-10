@@ -324,6 +324,17 @@ class UI {
     const shortcutsBtn = document.getElementById('shortcuts-btn');
     const shortcutsModal = document.getElementById('shortcuts-modal');
     shortcutsBtn?.addEventListener('click', () => shortcutsModal.classList.remove('hidden'));
+    document.getElementById('shortcuts-toolbar-btn')?.addEventListener('click', () => {
+      shortcutsModal.classList.remove('hidden');
+      document.getElementById('reading-popover')?.classList.add('hidden');
+    });
+    document.getElementById('reading-toolbar-btn')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const pop = document.getElementById('reading-popover');
+      const menu = document.getElementById('toolbar-more-menu');
+      menu?.classList.add('hidden');
+      pop?.classList.toggle('hidden');
+    });
     shortcutsModal?.querySelectorAll('[data-close-modal]').forEach(el => {
       el.addEventListener('click', () => shortcutsModal.classList.add('hidden'));
     });
@@ -411,6 +422,15 @@ class UI {
       this.searchStep(e.shiftKey ? -1 : 1);
       return;
     }
+    // ? 打开快捷键：阅读区是 contenteditable，不能等 inEditable 放行
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+      if (!(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))) {
+        e.preventDefault();
+        shortcutsModal?.classList.toggle('hidden');
+        return;
+      }
+    }
+
     // Esc 关弹窗 / 关手机抽屉
     if (e.key === 'Escape') {
       if (typeof cmdPalette !== 'undefined' && cmdPalette.isOpen()) { cmdPalette.close(); return; }

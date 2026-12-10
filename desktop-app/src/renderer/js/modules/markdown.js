@@ -21,7 +21,8 @@ class MarkdownParser {
     let inCodeBlock = false;
 
     const push = (level, text) => {
-      const clean = text.trim();
+      // 去掉 Pandoc 式 {#id}，目录里不显示这截
+      const clean = text.trim().replace(/\s*\{#[^}]+\}\s*$/, '');
       if (!clean) return;
       headings.push({
         level,

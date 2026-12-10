@@ -8,6 +8,17 @@
   let lastTocSignature = null;
   const TOC_DEBOUNCE_MS = 200;
 
+
+  function markScrollableTables(root) {
+    const scope = root || document;
+    scope.querySelectorAll('.tableWrapper, .milkdown-table-block').forEach((wrap) => {
+      const table = wrap.querySelector('table');
+      if (!table) return;
+      const scrollable = wrap.scrollWidth > wrap.clientWidth + 2 || table.scrollWidth > wrap.clientWidth + 2;
+      wrap.classList.toggle('is-scrollable', scrollable);
+    });
+  }
+
   function toastInfo(msg) {
     if (typeof toast !== 'undefined') toast.info(msg);
   }
@@ -36,6 +47,7 @@
       if (sig === lastTocSignature) return;
       lastTocSignature = sig;
       toc.render(headings);
+      markScrollableTables(document.getElementById('milkdown-root') || document);
     } catch (e) {
       console.warn('[live-editor] 刷新大纲失败', e);
     }
@@ -74,7 +86,7 @@
     }
     session = null;
     dirty = false;
-    document.body.classList.remove('is-editing', 'is-dirty');
+    document.body.classList.remove('is-editing', 'is-dirty', 'is-readonly');
   }
 
   function markDirty(md) {
@@ -154,7 +166,15 @@
       if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
         fileManager.schedulePersistSession();
       }
-      if (!quiet) toastOk(canWriteDisk ? '已保存' : '已下载修改后的文件');
+      if (!quiet) {
+        toastOk(canWriteDisk ? '已保存' : '已下载修改后的文件');
+        // 手动保存后回到只读，避免继续误改；quiet 自动保存保持编辑态
+        if (session && session.instance && session.editing) {
+          session.editing = false;
+          session.instance.setReadonly(true);
+          document.body.classList.add('is-readonly');
+        }
+      }
       return true;
     } catch (e) {
       console.error('[live-editor] save', e);
@@ -187,6 +207,7 @@
     root.appendChild(host);
 
     const instance = await window.MdLiveEditor.mount(host, bodyMarkdown || '', {
+      readonly: true,
       onChange: (md) => {
         markDirty(md);
         // 编辑中左侧目录跟着正文标题变（短防抖，标题没变不重绘）
@@ -199,9 +220,25 @@
       instance,
       frontmatterRaw: frontmatterRaw || '',
       workingMarkdown: bodyMarkdown || '',
+      editing: false,
     };
     dirty = false;
     document.body.classList.remove('is-dirty');
+    document.body.classList.add('is-readonly');
+
+    // 双击正文进入编辑；保存后可再回到只读
+    if (!host._mdEditBound) {
+      host._mdEditBound = true;
+      host.addEventListener('dblclick', () => {
+        if (!session || !session.instance) return;
+        if (session.editing) return;
+        session.editing = true;
+        document.body.classList.remove('is-readonly');
+        session.instance.setReadonly(false);
+        try { session.instance /* focus handled by milkdown */ } catch (_) {}
+        if (typeof toast !== 'undefined') toast.info('已进入编辑');
+      });
+    }
 
     // 外链：点一下就打开，不要被编辑器的链接浮条吃掉
     if (!host._mdLinkBound) {
@@ -227,6 +264,8 @@
       lastTocSignature = tocSignature(headings);
       toc.render(headings);
     }
+    requestAnimationFrame(() => markScrollableTables(host));
+    setTimeout(() => markScrollableTables(host), 300);
     return true;
   }
 
