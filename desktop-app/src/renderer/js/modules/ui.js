@@ -236,12 +236,27 @@ class UI {
       document.getElementById('file-input').click();
     });
 
-    // 主题：四按钮 segmented（含 auto）
+    // 主题：顶栏留浅色、深色；护眼、跟随系统在「⋯」里
     document.querySelectorAll('.theme-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         this.applyTheme(btn.dataset.theme);
         this.saveConfig();
       });
+    });
+
+    const moreBtn = document.getElementById('toolbar-more-btn');
+    const moreMenu = document.getElementById('toolbar-more-menu');
+    moreBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = moreMenu.classList.toggle('hidden') === false;
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!moreMenu || moreMenu.classList.contains('hidden')) return;
+      if (moreMenu.contains(e.target) || e.target === moreBtn) return;
+      if (document.getElementById('reading-popover')?.contains(e.target)) return;
+      moreMenu.classList.add('hidden');
+      moreBtn?.setAttribute('aria-expanded', 'false');
     });
 
     // 阅读样式 popover

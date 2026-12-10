@@ -90,7 +90,17 @@ class TOC {
     }
     const el = this.resolveHeadingElement(id, index);
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // 直接滚阅读区。scrollIntoView 会去滚最近的可滚动祖先，编辑器里不一定是 #reader-source，
+    // 点目录后标题会停在阅读区中部。
+    const pane = document.getElementById('reader-source');
+    if (pane) {
+      const paneRect = pane.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const top = pane.scrollTop + (elRect.top - paneRect.top);
+      pane.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    } else {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     // 跳转闪烁
     el.classList.remove('heading-flash');
     void el.offsetWidth;

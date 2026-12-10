@@ -143,14 +143,17 @@
           <div class="theme-toggle" role="group" aria-label="主题切换">
             <button class="theme-btn" data-theme="light" aria-label="浅色" data-icon="sun"></button>
             <button class="theme-btn" data-theme="dark" aria-label="深色" data-icon="moon"></button>
-            <button class="theme-btn" data-theme="sepia" aria-label="护眼" data-icon="scroll-text"></button>
-            <button class="theme-btn" data-theme="auto" aria-label="跟随系统" data-icon="monitor"></button>
           </div>
 
-          <span class="toolbar-divider"></span>
-
-          <div class="reading-popover-wrap">
-            <button id="reading-btn" class="icon-btn" aria-label="阅读样式" title="阅读样式" data-icon="type"></button>
+          <div class="toolbar-more-wrap">
+            <button id="toolbar-more-btn" class="icon-btn" aria-label="更多" title="更多" aria-expanded="false">⋯</button>
+            <div id="toolbar-more-menu" class="toolbar-more-menu hidden">
+              <button class="theme-btn toolbar-more-item" data-theme="sepia" aria-label="护眼">护眼</button>
+              <button class="theme-btn toolbar-more-item" data-theme="auto" aria-label="跟随系统">跟随系统</button>
+              <button id="save-file-btn" class="toolbar-more-item" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
+              <button id="shortcuts-btn" class="toolbar-more-item" aria-label="快捷键" title="快捷键 ?">快捷键</button>
+              <button id="reading-btn" class="toolbar-more-item" aria-label="阅读样式" title="阅读样式">阅读样式</button>
+            </div>
             <div id="reading-popover" class="reading-popover hidden">
               <div class="reading-row">
                 <span class="reading-label">字号</span>
@@ -178,12 +181,6 @@
               </div>
             </div>
           </div>
-
-          <button id="shortcuts-btn" class="icon-btn" aria-label="快捷键" title="快捷键 ?" data-icon="keyboard"></button>
-
-          <button id="save-file-btn" class="icon-btn" aria-label="保存" data-icon="save" title="保存 (Ctrl/Cmd+S)"></button>
-
-          <span class="toolbar-divider"></span>
 
           <div class="search-box">
             <span class="search-icon" data-icon="search"></span>

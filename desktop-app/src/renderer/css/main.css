@@ -767,6 +767,8 @@ code, pre, kbd {
 /* 内容区域 */
 .content-wrapper {
   padding: 40px;
+  /* 文末留出接近一屏的空白，点目录最后几项时标题才能滚到阅读区顶部 */
+  padding-bottom: max(40px, 85vh);
   max-width: 800px;
   margin: 0 auto;
 }
@@ -2089,4 +2091,60 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 /* Milkdown 空标题/空块的英文占位 “Please enter...” 改成中文 */
 .milkdown .crepe-placeholder:before {
   content: "请输入内容" !important;
+}
+
+/* 顶栏只留浅色、深色、搜索，其余收进「⋯」，对齐预览稿 */
+.toolbar-more-wrap {
+  position: relative;
+}
+#toolbar-more-btn {
+  min-width: 32px;
+  font-size: 18px;
+  line-height: 1;
+  letter-spacing: 1px;
+}
+.toolbar-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 132px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--glass-popup-bg);
+  border: 1px solid var(--glass-border-strong);
+  border-radius: 12px;
+  box-shadow: var(--glass-shadow-strong);
+  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+}
+.toolbar-more-menu.hidden { display: none; }
+.toolbar .toolbar-more-menu .toolbar-more-item {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: #f3f1ee;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toolbar-more-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 文末空白：让目录最后几项也能滚到阅读区顶部 */
+#content-source::after {
+  content: "";
+  display: block;
+  height: 75vh;
+  pointer-events: none;
 }
