@@ -10,7 +10,21 @@ import { headingAnchorsPlugin } from './heading-anchors.js';
 import { safeClickPlugin } from './safe-click.js';
 import { vitePressContainersPlugin } from './vitepress-containers.js';
 import { emojiShortcodePlugin } from './emoji-shortcode.js';
-import { pickGapLanding } from './plugin-utils.js';
+
+// 点是不是真的落在某个单元格上：光看 elementFromPoint 不够——
+// 探针实测：表顶上方 1px 的点按命中测试也会落在 th 上（边框/内边距/
+// 缩放取整），只凭 closest('th,td') 会把表顶缝隙误判成表内。
+// 必须再用该单元格自己的矩形验算一遍：点在矩形里才算落在单元格上。
+function pointOnRealCell(clientX, clientY) {
+  let el = null;
+  try { el = document.elementFromPoint(clientX, clientY); } catch (_) { return false; }
+  if (!el || !el.closest) return false;
+  const cell = el.closest('th,td');
+  if (!cell) return false;
+  const r = cell.getBoundingClientRect ? cell.getBoundingClientRect() : null;
+  if (!r || !r.width || !r.height) return false;
+  return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+}
 
 // 表格外的点、表格里的光标：把光标拉回表格外最近的段落。
 // （点在表格上/下方的缝隙时，posAtCoords 会返回表格开头，near 再往前一探
@@ -43,7 +57,7 @@ function insertParagraphBefore(view, tablePos) {
   view.dispatch(tr.scrollIntoView());
 }
 
-// 双击落在表格上方的缝隙里时，按点击的上下位置选落点。
+// 双击落在表格上方的缝隙里时，在表前插一个空段落、光标进段落。
 // 老逻辑只看选区：tableEdgeSelection 以表格中线为界，表上缝隙一律走
 // tableStart + near(-1)，也就是标题末尾（2026-12-11 实测：标题变成“快捷键AFTERDBL”）。
 // 这里改按坐标判断，不管当前选区在哪——前面的 click 纠正可能已经把选区
@@ -55,9 +69,20 @@ function insertParagraphBefore(view, tablePos) {
 // ② posAtDOM(表, 0) 给的是表里的位置（depth 1），不是表起点；要用
 //    enclosingTable 沿祖先链找回表节点，再取它的 start，不然 nodeBefore
 //    是 null，会错当成“表格在文首”在表里插段落。
+// 第五轮（2026-12-11 多点位探针证实）又钉死两个：
+// ③ 缝隙上半（离上一块近）的点走了 pickGapLanding 的 prevEnd 分支，字缀到
+//    上一块末尾（标题变“快捷键T01”）——空隙里双击本意是“在这里打字”，缀到
+//    上一块末尾和进表头是同一类毛病。所以表上缝隙不再按上下位置分流，
+//    一律在表前插段落；pickGapLanding 保留作纯函数单测，不再用于这里。
+// ④ 点在表框里也不能直接当表内：表顶边沿（第一行格子顶边之上）的点几何上
+//    已进 table 矩形，但人眼看着是缝隙。改判“点在真实单元格上”
+//    （pointOnRealCell：命中测试落在 th/td 上、且点在该格矩形里才算），
+//    表顶边沿的点继续走缝隙逻辑；表里更深处（行间边框等）才不管。
 // 返回 true 表示已处理（调用方不用再纠正）；false 表示不是表上缝隙，走老逻辑。
 function correctTopGapClick(view, clientX, clientY) {
   const doc = view.state.doc;
+  // 点真落在单元格上 → 单元格内双击选词，不管
+  if (pointOnRealCell(clientX, clientY)) return false;
   // 点击点正下方最近的、真实可见的表格（跳过拖拽预览那种 0 尺寸的假表）
   let target = null;
   let targetRect = null;
@@ -66,8 +91,20 @@ function correctTopGapClick(view, clientX, clientY) {
     for (const t of tables) {
       const r = t.getBoundingClientRect();
       if (!r.width || !r.height) continue;
-      // 点在表格框里（单元格）→ 不管
-      if (clientY >= r.top && clientY <= r.bottom && clientX >= r.left && clientX <= r.right) return false;
+      const inRect = clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+      if (inRect) {
+        // 在表框里但没落在真实单元格上：只在表顶边沿（第一行格子顶边之上）
+        // 才算表上缝隙；再往里（行与行之间的边框等）不管。
+        const firstCell = t.querySelector('th,td');
+        const fr = firstCell && firstCell.getBoundingClientRect ? firstCell.getBoundingClientRect() : null;
+        if (fr && clientY < fr.top) {
+          target = t;
+          targetRect = r;
+        } else {
+          return false;
+        }
+        break;
+      }
       if (r.top > clientY && (!targetRect || r.top < targetRect.top)) {
         target = t;
         targetRect = r;
@@ -108,14 +145,10 @@ function correctTopGapClick(view, clientX, clientY) {
     ).scrollIntoView());
     return true;
   }
-  // 按上下位置选（平局算离表近，宁可插段落也不缀标题）
-  if (pickGapLanding(clientY - prevRect.bottom, targetRect.top - clientY) === 'insert') {
-    insertParagraphBefore(view, tablePos);
-  } else {
-    view.dispatch(view.state.tr.setSelection(
-      TextSelection.near(doc.resolve(tablePos), -1),
-    ).scrollIntoView());
-  }
+  // 点在缝隙里：一律在表前插一个空段落、光标进段落，不缀上一块末尾
+  // （第五轮探针：离上一块近的点走 prevEnd 会把字缀到标题末尾，和进表头
+  // 是同一类毛病；空隙里双击就是想在这里打字，插段落最稳）。
+  insertParagraphBefore(view, tablePos);
   return true;
 }
 
@@ -228,9 +261,9 @@ async function mount(root, markdown, opts = {}) {
           // 落点在表格里、但点击处并不在表格的 DOM 区域内时，改落到表格外最近的段落
           const tbl = enclosingTable($at);
           if (tbl) {
-            const el = document.elementFromPoint(clientX, clientY);
-            const inTable = !!(el && el.closest && el.closest('table'));
-            if (!inTable) {
+            // 点真落在单元格上才算表内：只凭 closest('table') 会把表顶缝隙
+            // （命中测试落在 th 上、但点在格子矩形外）误判成表内。
+            if (!pointOnRealCell(clientX, clientY)) {
               view.dispatch(view.state.tr.setSelection(
                 tableEdgeSelection(view, tbl.start, tbl.end, clientY),
               ).scrollIntoView());
@@ -287,14 +320,51 @@ async function mount(root, markdown, opts = {}) {
           if (onlyCollapsed && !isEmpty) return;
           const tbl = enclosingTable($pos);
           if (!tbl) return;
-          const el = document.elementFromPoint(clientX, clientY);
-          if (el && el.closest && el.closest('table')) return;
+          // 点真落在单元格上才放行：只凭 closest('table') 会把表顶边沿
+          // （命中测试落在 th 上、但点在格子矩形外）误判成表内。
+          if (pointOnRealCell(clientX, clientY)) return;
           view.dispatch(view.state.tr.setSelection(
             tableEdgeSelection(view, tbl.start, tbl.end, clientY),
           ).scrollIntoView());
         });
       } catch (e) {
         console.warn('[MdLiveEditor] fixTableLeak', e);
+      }
+    },
+    // 双击后的延迟复查（0/30/100ms 守卫，见 live-editor.js）：只在选区确实
+    // 还落在表里时才纠正。同步那次已经插好段落、光标已在表外时什么都不做，
+    // 免得用户刚打的字又被挪走、或多插一个段落；只防“双击选词晚落稳、
+    // 把同步纠正盖回去”这一种情况（真浏览器主线程忙时 0ms 不够用）。
+    recheckTableLeak: (clientX, clientY) => {
+      try {
+        crepe.editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          if (!view) return;
+          let $pos = null;
+          try {
+            const domSel = window.getSelection && window.getSelection();
+            if (domSel && domSel.anchorNode && view.dom && view.dom.contains(domSel.anchorNode)) {
+              const domPos = view.posAtDOM(domSel.anchorNode, domSel.anchorOffset);
+              if (typeof domPos === 'number' && domPos >= 0) $pos = view.state.doc.resolve(domPos);
+            }
+          } catch (_) { $pos = null; }
+          if (!$pos) {
+            const sel = view.state.selection;
+            if (sel && sel.$anchor) $pos = sel.$anchor;
+          }
+          if (!$pos) return;
+          const tbl = enclosingTable($pos);
+          if (!tbl) return;
+          if (pointOnRealCell(clientX, clientY)) return;
+          // 选区在表里、点不在单元格上：再跑一次缝隙纠正（表上缝隙插段落，
+          // 表下缝隙拉到表外最近段落）。
+          try { if (correctTopGapClick(view, clientX, clientY)) return; } catch (_) {}
+          view.dispatch(view.state.tr.setSelection(
+            tableEdgeSelection(view, tbl.start, tbl.end, clientY),
+          ).scrollIntoView());
+        });
+      } catch (e) {
+        console.warn('[MdLiveEditor] recheckTableLeak', e);
       }
     },
   };

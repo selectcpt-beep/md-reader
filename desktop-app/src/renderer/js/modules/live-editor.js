@@ -294,19 +294,27 @@
         // 已证实：同步纠正后选区又回到“说明”词选上）。所以同步纠正一次，再约
         // 一个 0ms 延迟纠正，等选区落稳后再拉回；同时 preventDefault 拦掉
         // 浏览器原生的双击选词（ProseMirror 自己已在 mousedown 时选过词）。
+        // 第五轮改成 0/30/100ms 三次复查：无头探针里主线程空闲，0ms 够；
+        // 真浏览器主线程忙，选词可能在 0ms 之后才落稳。延迟复查走
+        // recheckTableLeak（只在选区确实还落在表里时才纠正），不用
+        // fixTableLeak——后者每次都重跑插段落逻辑，用户 100ms 内打了字
+        // 会多插一个段落、光标被挪走。
         e.preventDefault();
         try {
           if (typeof session.instance.fixTableLeak === 'function') {
             session.instance.fixTableLeak(e.clientX, e.clientY, false, true);
           }
         } catch (_) {}
-        setTimeout(() => {
-          try {
-            if (session && session.instance && typeof session.instance.fixTableLeak === 'function') {
-              session.instance.fixTableLeak(e.clientX, e.clientY, false, true);
-            }
-          } catch (_) {}
-        }, 0);        if (session.editing) return;
+        [0, 30, 100].forEach((ms) => {
+          setTimeout(() => {
+            try {
+              if (session && session.instance && typeof session.instance.recheckTableLeak === 'function') {
+                session.instance.recheckTableLeak(e.clientX, e.clientY);
+              }
+            } catch (_) {}
+          }, ms);
+        });
+        if (session.editing) return;
         const sidebar = document.getElementById('sidebar');
         const sidebarCls = sidebar ? sidebar.className : '';
         session.editing = true;
@@ -346,6 +354,11 @@
       const headings = markdownParser.extractHeadings(bodyMarkdown || '');
       lastTocSignature = tocSignature(headings);
       toc.render(headings);
+    }
+    // 打开时也刷新字数：不然右下角留的是上个文件的残留数
+    // （2026-12-11 实测打开就显示 44 字），要打字才变回来。
+    if (typeof markdownParser !== 'undefined' && typeof ui !== 'undefined') {
+      try { ui.updateWordCount(markdownParser.countWords(bodyMarkdown || '')); } catch (_) {}
     }
     requestAnimationFrame(() => markScrollableTables(host));
     setTimeout(() => markScrollableTables(host), 300);
@@ -417,6 +430,13 @@
     discardUnsavedChanges();
     const ok = await open(file, body, frontmatterRaw);
     if (!ok) return false;
+    // 放弃后立刻刷新字数：恢复内容、重挂文件全程没调 updateWordCount，
+    // 字数只在打字时的 markDirty() 里刷新，放弃后右下角还停在改过的数字上。
+    // open() 里已经刷过一次（打开时刷新），这里再按原文刷一次是双保险，
+    // 直接用当时算好的 body，不重算。
+    if (typeof markdownParser !== 'undefined' && typeof ui !== 'undefined') {
+      try { ui.updateWordCount(markdownParser.countWords(body)); } catch (_) {}
+    }
     persistSessionNow();
     if (typeof storage !== 'undefined' && storage.addToHistory) storage.addToHistory(file);
     toastOk('已放弃更改，回到打开时的原文');
