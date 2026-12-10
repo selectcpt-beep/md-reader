@@ -20,6 +20,9 @@ class FileManager {
   files: LocalFile[] = [];
   currentFile: LocalFile | null = null;
   private rootPath: string | null = null;
+  // 网页端文件夹里图片文件的 blob 地址表：webkitRelativePath 全路径 → blob URL。
+  // 网页没有磁盘路径，md 里的相对图片只能靠它解析。
+  private assetBlobs = new Map<string, string>();
 
   private storageKey(file: LocalFile): string {
     return file.absPath || file.path;
@@ -131,6 +134,8 @@ class FileManager {
 
   async loadFiles(files: FileList | File[]): Promise<LocalFile[]> {
     const loaded: LocalFile[] = [];
+    // 先把文件夹里的图片收进 blob 表，供 md 里的相对图片解析（网页端没有磁盘路径）
+    this.registerFolderAssets(files);
     for (const f of Array.from(files)) {
       if (f.name.endsWith('.md') || f.name.endsWith('.markdown') || f.name.endsWith('.txt')) {
         try {
@@ -672,21 +677,60 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   }
 
   // ===== 本地资源重写（S4）：md 内相对图片/链接 → 解析为当前文件夹内绝对路径 =====
-  // 仅当 currentFile 来自文件夹扫描（有 absPath）时生效；结果始终限制在当前根目录内。
+  // Electron：当前文件来自文件夹扫描（有 absPath）时生效，结果始终限制在当前根目录内，
+  //   相对图片改成 file:/// 绝对路径。
+  // 网页端：没有磁盘路径，相对图片按打开文件夹时收的 blob 表解析；解析不到的留给
+  //   破图占位处理（handleImageError），不让浏览器显示超大 alt 字。
   rewriteContentAssets(container: HTMLElement): void {
     const file = this.currentFile;
-    if (!file?.absPath || !this.rootPath) return;
-    const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-    const rootNorm = this.rootPath.replace(/\\/g, '/');
+    if (!file) return;
+    if (file.absPath && this.rootPath) {
+      const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+      const rootNorm = this.rootPath.replace(/\\/g, '/');
 
+      container.querySelectorAll('img').forEach((img) => {
+        if (img.dataset.localDone) return;
+        img.dataset.localDone = '1';
+        const src = img.getAttribute('src') || '';
+        if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src)) return;
+        const abs = this.resolveAbs(baseDir, src);
+        if (!abs.startsWith(rootNorm + '/')) return;
+        img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+      });
+
+      container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
+        if (a.dataset.localDone) return;
+        a.dataset.localDone = '1';
+        const href = a.getAttribute('href') || '';
+        if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href)) return;
+        const abs = this.resolveAbs(baseDir, href);
+        const target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+        if (target) {
+          a.href = '#';
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            void this.openLocalFile(target);
+          });
+        }
+      });
+      return;
+    }
+
+    // ---- 网页端：按 blob 表解析相对图片 ----
+    const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
     container.querySelectorAll('img').forEach((img) => {
       if (img.dataset.localDone) return;
-      img.dataset.localDone = '1';
       const src = img.getAttribute('src') || '';
-      if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src)) return;
-      const abs = this.resolveAbs(baseDir, src);
-      if (!abs.startsWith(rootNorm + '/')) return;
-      img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+      if (!src || /^(https?:|data:|blob:|file:|\/\/|#)/i.test(src)) return;
+      const resolved = this.resolveImageSrc(src);
+      if (resolved) {
+        img.dataset.localDone = '1';
+        img.src = resolved;
+        img.dataset.assetResolved = '1';
+        return;
+      }
+      // 解析不到：如果已经加载失败了，直接换占位；还在加载中的等 error 事件兜底
+      if (img.complete && img.naturalWidth === 0) this.handleImageError(img);
     });
 
     container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
@@ -694,8 +738,8 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       a.dataset.localDone = '1';
       const href = a.getAttribute('href') || '';
       if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href)) return;
-      const abs = this.resolveAbs(baseDir, href);
-      const target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+      const key = this.resolveAssetKey(baseDir, href);
+      const target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
       if (target) {
         a.href = '#';
         a.addEventListener('click', (e) => {
@@ -716,6 +760,67 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       out.push(s);
     }
     return out.join('/');
+  }
+
+  // 相对路径 → blob 表里的键。以 / 开头的按文件夹根目录算（GitHub 文档常见写法），
+  // 其余按当前 md 所在目录算。键就是 webkitRelativePath 全路径（含首段文件夹名）。
+  private resolveAssetKey(baseDir: string, rel: string): string {
+    if (rel.startsWith('/')) {
+      const root = baseDir.split('/')[0] || '';
+      return this.resolveAbs(root, rel);
+    }
+    return this.resolveAbs(baseDir, rel);
+  }
+
+  // 当前打开文件的相对图片 → blob 地址（解析不到返回 null）
+  resolveImageSrc(src: string): string | null {
+    if (!src || /^(https?:|data:|blob:|file:|\/\/|#)/i.test(src)) return null;
+    const file = this.currentFile;
+    if (!file) return null;
+    const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+    const key = this.resolveAssetKey(baseDir, src);
+    return this.assetBlobs.get(key) || null;
+  }
+
+  // 图片加载失败时的兜底：先按 blob 表再解析一次（编辑器重渲染可能把 src 打回相对路径），
+  // 实在没有就换成小占位图，不让浏览器显示超大 alt 字。
+  handleImageError(img: HTMLImageElement): void {
+    if ((img as any).dataset.brokenDone) return;
+    const src = img.getAttribute('src') || '';
+    const resolved = this.resolveImageSrc(src);
+    if (resolved && img.src !== resolved) {
+      img.src = resolved;
+      return;
+    }
+    (img as any).dataset.brokenDone = '1';
+    const name = src.split('/').pop() || '图片';
+    img.alt = name.length > 40 ? name.slice(0, 40) + '…' : name;
+    img.title = '图片无法加载：' + src;
+    img.src = this.brokenImagePlaceholder(name);
+    img.classList.add('img-broken');
+  }
+
+  // 破图小占位：220x64 灰色盒子（“图片无法加载” + 文件名）
+  brokenImagePlaceholder(name: string): string {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const label = esc(name.length > 24 ? name.slice(0, 24) + '…' : name);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64"><rect width="220" height="64" rx="8" fill="#e5e7eb"/><text x="110" y="26" font-size="12" text-anchor="middle" fill="#6b7280">图片无法加载</text><text x="110" y="46" font-size="11" text-anchor="middle" fill="#9ca3af">${label}</text></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  // 文件夹选择/拖拽时，把里面的图片文件收进 blob 表（键是 webkitRelativePath 全路径）。
+  // 只收图片；md/txt 照常走 loadFile。单个文件上传时没有图片，不影响。
+  private registerFolderAssets(files: FileList | File[]): void {
+    const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.ico', '.avif'];
+    for (const f of Array.from(files)) {
+      const name = (f.name || '').toLowerCase();
+      if (!IMAGE_EXTS.some((ext) => name.endsWith(ext))) continue;
+      const key = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+      if (!key || this.assetBlobs.has(key)) continue;
+      try {
+        this.assetBlobs.set(key, URL.createObjectURL(f));
+      } catch (_) { /* 忽略 */ }
+    }
   }
 
   // ---- 刷新恢复：把打开的文件正文、标签、当前文件、进度存进本地 ----

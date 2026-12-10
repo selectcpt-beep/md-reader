@@ -130,8 +130,8 @@ describe('A2：容器按行解析', () => {
       closeLineIndex: 2,
     });
   });
-  it('没写标题用默认标题；没收尾不认；不是容器不认', () => {
-    expect(parseContainerLines([':::info', 'body', ':::'])?.title).toBe('Info');
+  it('没写标题默认标题是空串（种类由 CSS 徽章显示）；没收尾不认；不是容器不认', () => {
+    expect(parseContainerLines([':::info', 'body', ':::'])?.title).toBe('');
     expect(parseContainerLines([':::info Title', 'body'])).toBeNull();
     expect(parseContainerLines([':::unknown foo', 'body', ':::'])).toBeNull();
     expect(parseContainerLines([':::info Title'])).toBeNull();

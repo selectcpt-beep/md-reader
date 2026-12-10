@@ -103,9 +103,9 @@ describe('问题 7：VitePress 容器', () => {
     });
   });
 
-  it('开头行没写标题时用默认标题', () => {
-    expect(matchContainerOpen(':::info')).toEqual({ kind: 'info', title: 'Info' });
-    expect(matchContainerOpen(':::details')).toEqual({ kind: 'details', title: 'Details' });
+  it('开头行没写标题时默认标题是空串（种类由 CSS 徽章显示，不重复写一遍）', () => {
+    expect(matchContainerOpen(':::info')).toEqual({ kind: 'info', title: '' });
+    expect(matchContainerOpen(':::details')).toEqual({ kind: 'details', title: '' });
   });
 
   it('收尾行：::: 和缩进的 ::: 都认', () => {

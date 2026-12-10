@@ -191,11 +191,14 @@ export function findShortcodes(text) {
 export const CONTAINER_OPEN_RE = /^\s*::: *(info|tip|warning|danger|details)(?:[ \t]+(.*))?$/i;
 export const CONTAINER_CLOSE_RE = /^\s*::: *$/;
 export const CONTAINER_DEFAULT_TITLES = {
-  info: 'Info',
-  tip: 'Tip',
-  warning: 'Warning',
-  danger: 'Danger',
-  details: 'Details',
+  // 没写标题时默认标题是空串：种类由 CSS ::before 徽章显示（INFO/TIP/…），
+  // 标题文字不再重复写一遍（之前是 'Info'，徽章一加就成 “INFO Info”）。
+  // markdown.js 里有一份同样的表，改这边时那边一起改。
+  info: '',
+  tip: '',
+  warning: '',
+  danger: '',
+  details: '',
 };
 
 // 开头行：:::info 标题文字（标题和 kind 在同一行，没写标题用默认标题）
@@ -203,7 +206,7 @@ export function matchContainerOpen(text) {
   const m = (text || '').match(CONTAINER_OPEN_RE);
   if (!m) return null;
   const kind = m[1].toLowerCase();
-  const title = (m[2] || '').trim() || CONTAINER_DEFAULT_TITLES[kind] || kind;
+  const title = (m[2] || '').trim() || CONTAINER_DEFAULT_TITLES[kind] || '';
   return { kind, title };
 }
 
