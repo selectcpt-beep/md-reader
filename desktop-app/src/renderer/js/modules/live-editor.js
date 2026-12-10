@@ -4,6 +4,9 @@
   let dirty = false;
   let saving = false;
   let saveTimer = null;
+  let tocTimer = null;
+  let lastTocSignature = null;
+  const TOC_DEBOUNCE_MS = 200;
 
   function toastInfo(msg) {
     if (typeof toast !== 'undefined') toast.info(msg);
@@ -19,11 +22,43 @@
     return typeof window.MdLiveEditor === 'object' && typeof window.MdLiveEditor.mount === 'function';
   }
 
+  // 大纲签名：标题的层级和文字都没变就不重绘左侧目录
+  function tocSignature(headings) {
+    return headings.map(h => `${h.level}\u0000${h.text}`).join('\u0001');
+  }
+
+  function refreshToc(md) {
+    if (!session) return;
+    if (typeof markdownParser === 'undefined' || typeof toc === 'undefined') return;
+    try {
+      const headings = markdownParser.extractHeadings(md || '');
+      const sig = tocSignature(headings);
+      if (sig === lastTocSignature) return;
+      lastTocSignature = sig;
+      toc.render(headings);
+    } catch (e) {
+      console.warn('[live-editor] 刷新大纲失败', e);
+    }
+  }
+
+  function scheduleTocRefresh(md) {
+    if (tocTimer) clearTimeout(tocTimer);
+    tocTimer = setTimeout(() => {
+      tocTimer = null;
+      refreshToc(md);
+    }, TOC_DEBOUNCE_MS);
+  }
+
   async function destroy() {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    if (tocTimer) {
+      clearTimeout(tocTimer);
+      tocTimer = null;
+    }
+    lastTocSignature = null;
     if (session && session.instance) {
       try { await session.instance.destroy(); } catch (e) { console.warn('[live-editor] destroy', e); }
     }
@@ -98,7 +133,11 @@
     root.appendChild(host);
 
     const instance = await window.MdLiveEditor.mount(host, bodyMarkdown || '', {
-      onChange: (md) => markDirty(md),
+      onChange: (md) => {
+        markDirty(md);
+        // 编辑中左侧目录跟着正文标题变（短防抖，标题没变不重绘）
+        scheduleTocRefresh(md);
+      },
     });
 
     session = {
@@ -110,9 +149,11 @@
     dirty = false;
     document.body.classList.remove('is-dirty');
 
-    // 大纲：用正文标题（编辑态首版；后续可接 ProseMirror 更新）
+    // 大纲：打开时先画一次，之后由 onChange 防抖刷新
     if (typeof markdownParser !== 'undefined' && typeof toc !== 'undefined') {
-      toc.render(markdownParser.extractHeadings(bodyMarkdown || ''));
+      const headings = markdownParser.extractHeadings(bodyMarkdown || '');
+      lastTocSignature = tocSignature(headings);
+      toc.render(headings);
     }
     return true;
   }
