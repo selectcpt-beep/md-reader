@@ -16,6 +16,7 @@
 
   <!-- 主样式 -->
   <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="vendor/milkdown-editor.css">
 
   <style>
     :root {
@@ -136,6 +137,7 @@
       <header class="toolbar">
         <div class="toolbar-left">
           <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="菜单" data-icon="menu"></button>
+          <button id="save-file-btn" class="icon-btn" aria-label="保存" data-icon="save" title="保存 (Ctrl/Cmd+S)"></button>
           <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
         </div>
         <div class="toolbar-right">
@@ -286,6 +288,7 @@
   <script src="vendor/purify.min.js"></script>
   <script src="vendor/js-yaml.min.js"></script>
   <script src="vendor/highlight.min.js"></script>
+  <script src="vendor/milkdown-editor.js"></script>
 
   <!-- 模块加载 -->
   <script src="js/utils/helpers.js"></script>
@@ -297,6 +300,7 @@
   <script src="js/modules/toc.js"></script>
   <script src="js/modules/glossary.js"></script>
   <script src="js/modules/skill-parser.js"></script>
+  <script src="js/modules/live-editor.js"></script>
   <script src="js/modules/file-manager.js"></script>
   <script src="js/modules/command-palette.js"></script>
   <script src="js/modules/ui.js"></script>

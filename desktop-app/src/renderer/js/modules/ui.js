@@ -277,6 +277,9 @@ class UI {
     // 侧边栏/元数据
     document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
     document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
+    document.getElementById('save-file-btn')?.addEventListener('click', () => {
+      if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
+    });
 
     // 移动端：汉堡按钮 + 遮罩开关抽屉
     this.setupMobileDrawer();
@@ -567,6 +570,9 @@ class UI {
   showEmptyState() {
     document.body.classList.add('is-empty');
     document.body.classList.remove('has-file');
+    if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+      void liveEditor.destroy();
+    }
     const container = document.getElementById('content-source');
     if (container) {
       container.innerHTML = `

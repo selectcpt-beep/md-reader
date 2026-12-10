@@ -61,6 +61,23 @@ export function registerFsIpc(): void {
     return { content, size: stat.size, mtimeMs: stat.mtimeMs };
   });
 
+  // 写回 Markdown 正文（仅允许会话内已授权根目录）
+  ipcMain.handle(
+    'fs:writeFile',
+    async (_, absPath: string, content: string): Promise<{ size: number; mtimeMs: number }> => {
+      if (typeof content !== 'string') throw new Error('INVALID_CONTENT');
+      const safePath = resolveSafePath(absPath);
+      // 只允许写可预览的文本类文件，避免误写二进制
+      const lower = safePath.toLowerCase();
+      if (!(lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt'))) {
+        throw new Error('WRITE_TYPE_BLOCKED');
+      }
+      await fs.promises.writeFile(safePath, content, 'utf-8');
+      const stat = await fs.promises.stat(safePath);
+      return { size: stat.size, mtimeMs: stat.mtimeMs };
+    }
+  );
+
   // 启动目录监听（递归），返回 watchId
   ipcMain.handle(
     'fs:watch',

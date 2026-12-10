@@ -53,7 +53,7 @@ describe('registerFsIpc', () => {
       (c) => c[0]
     );
     expect(channels).toEqual(
-      expect.arrayContaining(['fs:pickFolder', 'fs:readDir', 'fs:readFile', 'fs:watch', 'fs:unwatch'])
+      expect.arrayContaining(['fs:pickFolder', 'fs:readDir', 'fs:readFile', 'fs:writeFile', 'fs:watch', 'fs:unwatch'])
     );
   });
 
@@ -181,6 +181,28 @@ describe('registerFsIpc', () => {
     await getHandler('fs:watch')({}, tmpRoot, true);
     expect(() => closeAllWatchers()).not.toThrow();
   });
+
+
+  it('fs:writeFile 可写回已授权 md', async () => {
+    registerFsIpc();
+    const file = path.join(tmpRoot, 'note.md');
+    fs.writeFileSync(file, '# hi\n', 'utf-8');
+    const res = (await getHandler('fs:writeFile')({}, file, '# saved\n')) as {
+      size: number;
+      mtimeMs: number;
+    };
+    expect(res.size).toBeGreaterThan(0);
+    expect(fs.readFileSync(file, 'utf-8')).toBe('# saved\n');
+  });
+
+  it('fs:writeFile 拒绝未授权路径', async () => {
+    registerFsIpc();
+    const outside = path.join(os.tmpdir(), 'mdreader-outside-' + Date.now() + '.md');
+    fs.writeFileSync(outside, 'x', 'utf-8');
+    await expect(getHandler('fs:writeFile')({}, outside, 'y')).rejects.toThrow(/PATH_TRAVERSAL_BLOCKED/);
+    fs.unlinkSync(outside);
+  });
+
 });
 
 describe('registerAppIpc', () => {

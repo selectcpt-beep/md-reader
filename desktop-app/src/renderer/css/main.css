@@ -1646,6 +1646,27 @@ mark.search-hit.current {
 
 
 
+
+/* Milkdown 编辑区：复用阅读排版变量，落在高对比实底上 */
+.milkdown-root,
+.milkdown-host {
+  min-height: 100%;
+  color: var(--reader-text, var(--text-primary));
+}
+.milkdown-root .milkdown,
+.milkdown-host .milkdown {
+  --crepe-color-background: transparent;
+}
+body.is-editing #content-source {
+  padding: 28px 48px 48px;
+}
+body.is-dirty #save-file-btn {
+  color: var(--accent-color);
+}
+body:not(.is-editing) #save-file-btn {
+  opacity: 0.45;
+}
+
 /* ============================================================ */
 /* 黑色毛玻璃外壳内的文字与控件                                 */
 /* ============================================================ */
