@@ -146,14 +146,21 @@ class TabManager {
             return;
         const wasActive = idx === this.activeTab;
         this.tabs.splice(idx, 1);
+        // 关掉当前标签左边的项时，activeTab 要跟着左移，否则下标悬空，
+        // 最后一项被当成「非当前」关掉时不会进空态，正文还留在屏幕上。
+        if (!wasActive && idx < this.activeTab) {
+            this.activeTab -= 1;
+        }
+        if (this.tabs.length === 0) {
+            this.activeTab = -1;
+            this.hideBar();
+            this.ui.showEmptyState();
+            this.render();
+            return;
+        }
         if (wasActive) {
             const newIdx = Math.min(idx, this.tabs.length - 1);
-            if (newIdx >= 0)
-                this.activateTab(newIdx);
-            else {
-                this.hideBar();
-                this.ui.showEmptyState();
-            }
+            this.activateTab(newIdx);
         }
         this.render();
     }
@@ -227,8 +234,10 @@ class UI {
         document.getElementById('file-input').addEventListener('change', async (e) => {
             if (!e.target.files.length)
                 return;
-            if ((await fileManager.loadFiles(e.target.files)).length)
-                fileManager.openFile(0);
+            // 打开刚选中的文件，不要落到列表第 0 项（列表里可能已有更早打开的文档）
+            const loaded = await fileManager.loadFiles(e.target.files);
+            if (loaded.length)
+                await fileManager.openLocalFile(loaded[0]);
             e.target.value = '';
         });
         document.getElementById('folder-input')?.addEventListener('change', async (e) => {
@@ -488,8 +497,10 @@ class UI {
             overlay.classList.add('hidden');
             if (!e.dataTransfer.files.length)
                 return;
-            if ((await fileManager.loadFiles(e.dataTransfer.files)).length)
-                fileManager.openFile(0);
+            // 拖进来的文件也打开这一批里的第一份，而不是总打开列表第 0 项
+            const loaded = await fileManager.loadFiles(e.dataTransfer.files);
+            if (loaded.length)
+                await fileManager.openLocalFile(loaded[0]);
         });
     }
     setupMobileDrawer() {
