@@ -55,6 +55,8 @@ class Storage {
             lastRead: Date.now(),
             readProgress: progress || 0,
             content: cacheable ? file.content : null,
+            // 原文快照一起存（能缓存时才存），从历史重新打开后“放弃更改”还能回到原文
+            originalContent: cacheable ? (file.originalContent ?? file.content) : null,
             size: file.size,
         });
         if (history.length > CONFIG.storage.historyLimit)

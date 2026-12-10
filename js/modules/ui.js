@@ -119,6 +119,9 @@ class TabManager {
         // 再调 activateTab 会把文件对象当成序号，点标签就切不过去，还会互相调用。
         const existing = this.tabs.findIndex(t => t.file && fileManager.storageKey(t.file) === fileManager.storageKey(file));
         if (existing >= 0) {
+            // 标签已存在：把文件对象换成新传进来的这份（重选同一文件时是新读的原文，
+            // 不换的话标签还指着旧对象，点标签会把改过的版本又翻出来，盖不掉）
+            this.tabs[existing].file = file;
             this.activeTab = existing;
         }
         else {
@@ -214,6 +217,15 @@ class UI {
         this.config = storage.getConfig();
         if (!this.config.reading)
             this.config.reading = { ...READING_DEFAULTS };
+        // 主题迁移：老配置里 'sepia'（护眼）就是现在的羊皮纸；老 'light' 是纯白，
+        // 原样保留，不重置用户已有的选择。新用户日间默认羊皮纸。
+        if (this.config.theme === 'sepia') {
+            this.config.theme = 'light';
+            this.config.dayVariant = 'parchment';
+        }
+        if (this.config.dayVariant !== 'parchment' && this.config.dayVariant !== 'white') {
+            this.config.dayVariant = this.config.theme === 'light' ? 'white' : 'parchment';
+        }
         this._dragDepth = 0;
         this._mqDark = window.matchMedia('(prefers-color-scheme: dark)');
     }
@@ -221,7 +233,10 @@ class UI {
         if (typeof Icons !== 'undefined')
             Icons.hydrate(document);
         this.applyTheme(this.config.theme);
+        this.zoom = (typeof ZoomController !== 'undefined') ? new ZoomController(this) : null;
         this.applyReading(this.config.reading);
+        this.zoom?.apply();
+        this.zoom?.bind();
         this.tabs = new TabManager(this);
         this._tabScroll = Object.create(null);
         this.setupEventListeners();
@@ -251,13 +266,18 @@ class UI {
                 return;
             // 打开刚选中的文件，不要落到列表第 0 项（列表里可能已有更早打开的文档）
             const loaded = await fileManager.loadFiles(e.target.files);
-            if (loaded.length)
+            if (loaded.length) {
+                // 一次选多个文件：每个都进标签栏（之前只给第一个建标签，其余只进最近打开）
+                // 先把标签都建好，再打开第一个；openLocalFile 会把当前标签切回第一个
+                loaded.forEach((f) => this.tabs.addOrActivateTab(f));
                 await fileManager.openLocalFile(loaded[0]);
+            }
             e.target.value = '';
         });
         document.getElementById('folder-input')?.addEventListener('change', async (e) => {
             if (!e.target.files.length)
                 return;
+            // 文件夹是用来浏览文件树的，只打开第一个；整文件夹每个文件都建标签会淹没标签栏
             const loaded = await fileManager.loadFiles(e.target.files);
             if (loaded.length)
                 await fileManager.openLocalFile(loaded[0]);
@@ -267,12 +287,65 @@ class UI {
         document.getElementById('upload-btn')?.addEventListener('click', () => {
             document.getElementById('file-input').click();
         });
-        // 主题：顶栏留浅色、深色；护眼、跟随系统在「⋯」里
+        // 放弃更改：回到打开时的原文（⋯ 菜单里）
+        document.getElementById('revert-file-btn')?.addEventListener('click', () => {
+            document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+            if (typeof liveEditor !== 'undefined' && liveEditor.revertToOriginal) {
+                void liveEditor.revertToOriginal();
+            }
+        });
+        // 缩放：顶栏按钮开菜单；百分比 / 适应宽度 / 适应页面 / 加减档
+        const zoomBtn = document.getElementById('zoom-label-btn');
+        const zoomMenu = document.getElementById('zoom-menu');
+        zoomBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            zoomMenu?.classList.toggle('hidden');
+        });
+        document.addEventListener('click', (e) => {
+            if (!zoomMenu || zoomMenu.classList.contains('hidden'))
+                return;
+            if (zoomMenu.contains(e.target) || e.target === zoomBtn)
+                return;
+            zoomMenu.classList.add('hidden');
+        });
+        document.querySelectorAll('[data-zoom-percent]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.zoom?.setPercent(Number(btn.dataset.zoomPercent));
+                zoomMenu?.classList.add('hidden');
+                document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+            });
+        });
+        document.querySelectorAll('[data-zoom-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.zoom?.setMode(btn.dataset.zoomMode);
+                zoomMenu?.classList.add('hidden');
+                document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+            });
+        });
+        document.querySelectorAll('[data-zoom-step]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.zoom?.step(Number(btn.dataset.zoomStep) || 1);
+            });
+        });
+        // 主题：顶栏一个太阳/月亮按钮点一下换昼夜；跟随系统、日间底色在「⋯」里
         document.querySelectorAll('.theme-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.applyTheme(btn.dataset.theme);
                 this.saveConfig();
             });
+        });
+        document.querySelectorAll('[data-day-variant]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.applyDayVariant(btn.dataset.dayVariant);
+            });
+        });
+        document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
+            const stored = this.config.theme;
+            const resolved = stored === 'auto'
+                ? (this._mqDark.matches ? 'dark' : 'light')
+                : stored;
+            this.applyTheme(resolved === 'dark' ? 'light' : 'dark');
+            this.saveConfig();
         });
         const moreBtn = document.getElementById('toolbar-more-btn');
         const moreMenu = document.getElementById('toolbar-more-menu');
@@ -424,6 +497,15 @@ class UI {
             this.tabs?.activateNext(e.shiftKey);
             return;
         }
+        // 缩放：Ctrl/Cmd+加减号按档缩放，Ctrl/Cmd+0 回 100%（编辑态也能用）
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
+            e.preventDefault();
+            if (e.key === '0')
+                this.zoom?.setPercent(100);
+            else
+                this.zoom?.step(e.key === '-' ? -1 : 1);
+            return;
+        }
         if (e.key === 'F3') {
             e.preventDefault();
             this.searchStep(e.shiftKey ? -1 : 1);
@@ -507,8 +589,15 @@ class UI {
             case '3':
             case '4': {
                 e.preventDefault();
-                const map = { '1': 'light', '2': 'dark', '3': 'sepia', '4': 'auto' };
-                this.applyTheme(map[e.key]);
+                // 1 日间 / 2 夜间 / 3 换日间底色（羊皮纸↔纯白）/ 4 跟随系统
+                if (e.key === '1')
+                    this.applyTheme('light');
+                else if (e.key === '2')
+                    this.applyTheme('dark');
+                else if (e.key === '3')
+                    this.applyDayVariant(this.config.dayVariant === 'parchment' ? 'white' : 'parchment');
+                else
+                    this.applyTheme('auto');
                 this.saveConfig();
                 break;
             }
@@ -553,8 +642,11 @@ class UI {
                 return;
             // 拖进来的文件也打开这一批里的第一份，而不是总打开列表第 0 项
             const loaded = await fileManager.loadFiles(e.dataTransfer.files);
-            if (loaded.length)
+            if (loaded.length) {
+                // 一次拖多个文件：每个都进标签栏，再打开第一个
+                loaded.forEach((f) => this.tabs.addOrActivateTab(f));
                 await fileManager.openLocalFile(loaded[0]);
+            }
         });
     }
     setupMobileDrawer() {
@@ -638,31 +730,47 @@ class UI {
         document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
         document.getElementById(`panel-${tab}`).classList.remove('hidden');
     }
+    // 主题三档：light（日间）/ dark（夜间）/ auto（跟随系统）。
+    // 日间底色另由 dayVariant 定：'parchment'（羊皮纸，默认）/ 'white'（纯白）。
+    // 老的 'sepia'（护眼）就是羊皮纸，见构造函数里的迁移。
     applyTheme(theme) {
-        document.body.classList.remove('theme-dark', 'theme-sepia');
-        document.documentElement.classList.remove('theme-dark', 'theme-sepia');
-        let resolved = theme;
-        if (theme === 'auto') {
-            resolved = this._mqDark.matches ? 'dark' : 'light';
+        if (theme)
+            this.config.theme = theme;
+        const stored = this.config.theme || 'dark';
+        const resolved = stored === 'auto' ? (this._mqDark.matches ? 'dark' : 'light') : stored;
+        document.body.classList.remove('theme-dark', 'theme-sepia', 'theme-parchment');
+        document.documentElement.classList.remove('theme-dark', 'theme-sepia', 'theme-parchment');
+        if (resolved === 'dark') {
+            document.body.classList.add('theme-dark');
+            document.documentElement.classList.add('theme-dark');
         }
-        if (resolved === 'dark' || resolved === 'sepia') {
-            document.body.classList.add(`theme-${resolved}`);
-            document.documentElement.classList.add(`theme-${resolved}`);
+        else if (this.config.dayVariant === 'parchment') {
+            document.body.classList.add('theme-parchment');
+            document.documentElement.classList.add('theme-parchment');
         }
+        // 跟随系统按钮的高亮
         document.querySelectorAll('.theme-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.theme === theme);
+            btn.classList.toggle('active', btn.dataset.theme === stored);
         });
-        this.config.theme = theme;
-        // 浅色时阅读区必须明显变白，避免第一次点「浅色」像没生效
-        if (resolved === 'light') {
-            document.body.style.colorScheme = 'light';
+        // 日间底色小色块的高亮（⋯ 菜单和阅读样式里各有一份）
+        document.querySelectorAll('[data-day-variant]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.dayVariant === this.config.dayVariant);
+        });
+        // 太阳/月亮一键切换的提示
+        const toggle = document.getElementById('theme-toggle-btn');
+        if (toggle) {
+            toggle.setAttribute('aria-label', resolved === 'dark' ? '切换到日间' : '切换到夜间');
+            toggle.setAttribute('title', resolved === 'dark' ? '切换到日间' : '切换到夜间');
         }
-        else if (resolved === 'dark') {
-            document.body.style.colorScheme = 'dark';
-        }
-        else {
-            document.body.style.colorScheme = '';
-        }
+        document.body.style.colorScheme = resolved === 'dark' ? 'dark' : 'light';
+    }
+    // 日间底色：羊皮纸 / 纯白（只在日间生效，夜间不用它）
+    applyDayVariant(variant) {
+        if (variant !== 'parchment' && variant !== 'white')
+            return;
+        this.config.dayVariant = variant;
+        this.applyTheme();
+        this.saveConfig();
     }
     applyReading(reading) {
         const r = { ...READING_DEFAULTS, ...(reading || {}) };
@@ -678,6 +786,8 @@ class UI {
             });
         });
         this.config.reading = r;
+        // 行宽档变了，缩放的基准栏宽跟着变，适应模式要重算
+        this.zoom?.apply();
     }
     renderContent(html) {
         const container = document.getElementById('content-source');
@@ -699,6 +809,15 @@ class UI {
                 }
                 catch (e) { /* 单块高亮失败不影响整体 */ }
             });
+            // 只读渲染的后处理：标题 {#id} 藏起、::: 容器转提示块（大文件不走 Milkdown 插件）
+            if (typeof markdownParser !== 'undefined' && typeof markdownParser.postProcessRendered === 'function') {
+                try {
+                    markdownParser.postProcessRendered(container.querySelector('.markdown-body') || container);
+                }
+                catch (e) {
+                    console.warn('[Render] 后处理失败', e);
+                }
+            }
             // 给代码块插入复制按钮
             if (typeof this.attachCodeCopyButtons === 'function')
                 this.attachCodeCopyButtons(container);
@@ -781,6 +900,15 @@ class UI {
                     if (headings[i])
                         el.id = headings[i].id;
                 });
+                // 只读渲染的后处理：标题 {#id} 藏起、::: 容器转提示块
+                if (typeof markdownParser !== 'undefined' && typeof markdownParser.postProcessRendered === 'function') {
+                    try {
+                        markdownParser.postProcessRendered(body);
+                    }
+                    catch (e) {
+                        console.warn('[Render] 后处理失败', e);
+                    }
+                }
                 if (typeof toast !== 'undefined')
                     toast.success('文件加载完成');
             }
@@ -959,7 +1087,10 @@ class UI {
         }
     }
     handleScroll(el) {
-        this.updateReadProgress(toc.updateFromScroll(el));
+        // 恢复期间不重算进度：内容可能还没排完版，算出的 0 会盖掉已存的好进度；
+        // 位置保存、会话保存照常跑
+        if (!this._restoring)
+            this.updateReadProgress(toc.updateFromScroll(el));
         this.savePosition(el);
         this.captureTabScroll();
         if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
@@ -1027,12 +1158,27 @@ class UI {
     restorePosition(file) {
         if (!file)
             return;
+        // 会话恢复时多个 openFile 会排队 rAF；轮到旧文件时当前文件已换了，跳过，
+        // 否则会把上一篇的位置套到当前正文上，还把算错的进度存到当前文件
+        if (fileManager.currentFile && fileManager.storageKey(fileManager.currentFile) !== fileManager.storageKey(file))
+            return;
         const pane = document.getElementById('reader-source');
         if (!pane)
             return;
+        // 恢复时只显示已存进度、不重算存盘：内容还没排完版时 scrollHeight≈clientHeight，
+        // updateFromScroll 会算出 0，存回去就把好进度盖掉了；等用户滚动时再正常重算
+        const savedProgress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
+        const showSaved = () => {
+            document.getElementById('read-progress').textContent = `${savedProgress}%`;
+            if (fileManager.currentFile)
+                fileManager.currentFile.readProgress = savedProgress;
+        };
+        // 恢复动作本身会触发滚动事件，600ms 内忽略进度重算
+        this._restoring = true;
+        setTimeout(() => { this._restoring = false; }, 600);
         // 优先用本标签记下的滚动位置，避免新开文档继承上一篇的文末空白
         if (this.restoreTabScroll(file)) {
-            this.updateReadProgress(toc.updateFromScroll(pane));
+            showSaved();
             return;
         }
         const pos = storage.getPosition(file.absPath || file.path);
@@ -1043,12 +1189,12 @@ class UI {
                 const paneRect = pane.getBoundingClientRect();
                 const elRect = target.getBoundingClientRect();
                 pane.scrollTop += (elRect.top - paneRect.top) - (pos.offset || 0);
-                this.updateReadProgress(toc.updateFromScroll(pane));
+                showSaved();
                 return;
             }
         }
         // 回退：按百分比
-        const progress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
+        const progress = savedProgress;
         if (progress > 0) {
             const scrollable = pane.scrollHeight - pane.clientHeight;
             if (scrollable > 0)
@@ -1057,7 +1203,7 @@ class UI {
         else {
             pane.scrollTop = 0;
         }
-        this.updateReadProgress(toc.updateFromScroll(pane));
+        showSaved();
     }
     handleSearch(query) {
         const container = document.getElementById('content-source');

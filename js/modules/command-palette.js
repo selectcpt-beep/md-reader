@@ -123,9 +123,9 @@ const cmdPalette = (() => {
         });
         // 命令项
         const cmds = [
-            { label: '主题：浅色', hint: '1', action: () => { ui.applyTheme('light'); ui.saveConfig(); } },
-            { label: '主题：深色', hint: '2', action: () => { ui.applyTheme('dark'); ui.saveConfig(); } },
-            { label: '主题：护眼', hint: '3', action: () => { ui.applyTheme('sepia'); ui.saveConfig(); } },
+            { label: '主题：日间', hint: '1', action: () => { ui.applyTheme('light'); ui.saveConfig(); } },
+            { label: '主题：夜间', hint: '2', action: () => { ui.applyTheme('dark'); ui.saveConfig(); } },
+            { label: '主题：换日间底色（羊皮纸/纯白）', hint: '3', action: () => { ui.applyDayVariant(ui.config.dayVariant === 'parchment' ? 'white' : 'parchment'); } },
             { label: '主题：跟随系统', hint: '4', action: () => { ui.applyTheme('auto'); ui.saveConfig(); } },
             { label: '切换侧栏', hint: 's', action: () => document.getElementById('sidebar').classList.toggle('collapsed') },
             { label: '切换元数据栏', hint: 'm', action: () => {

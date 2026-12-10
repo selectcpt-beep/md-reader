@@ -8,6 +8,9 @@
     let tocTimer = null;
     let lastTocSignature = null;
     const TOC_DEBOUNCE_MS = 200;
+    // 表格横滚提示的重算监听（窗口尺寸/滚动时都重算），切换文件时清理
+    let tableRecalcRaf = null;
+    let tableRecalcHandlers = null;
     function markScrollableTables(root) {
         const scope = root || document;
         scope.querySelectorAll('.tableWrapper, .milkdown-table-block').forEach((wrap) => {
@@ -16,6 +19,20 @@
                 return;
             const scrollable = wrap.scrollWidth > wrap.clientWidth + 2 || table.scrollWidth > wrap.clientWidth + 2;
             wrap.classList.toggle('is-scrollable', scrollable);
+            // 滑到最右就没更多列了，提示可以收起（滚动时重算才有意义）
+            const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2;
+            wrap.classList.toggle('is-at-end', scrollable && atEnd);
+        });
+    }
+    // 节流重算：resize/scroll 很频繁，一帧里最多算一次
+    function scheduleTableRecalc() {
+        if (tableRecalcRaf)
+            return;
+        tableRecalcRaf = requestAnimationFrame(() => {
+            tableRecalcRaf = null;
+            const root = document.getElementById('milkdown-root');
+            if (root)
+                markScrollableTables(root);
         });
     }
     function toastInfo(msg) {
@@ -73,6 +90,18 @@
         if (saveTimer) {
             clearTimeout(saveTimer);
             saveTimer = null;
+        }
+        // 表格重算监听先撤掉
+        if (tableRecalcHandlers) {
+            window.removeEventListener('resize', tableRecalcHandlers.onTableResize);
+            if (tableRecalcHandlers.host) {
+                tableRecalcHandlers.host.removeEventListener('scroll', tableRecalcHandlers.onTableScroll, true);
+            }
+            tableRecalcHandlers = null;
+        }
+        if (tableRecalcRaf) {
+            cancelAnimationFrame(tableRecalcRaf);
+            tableRecalcRaf = null;
         }
         // 切换文件、清空、关闭前，把还没写回磁盘的改动先存上
         if (dirty) {
@@ -175,16 +204,19 @@
             }
             dirty = false;
             document.body.classList.remove('is-dirty');
-            if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
-                fileManager.schedulePersistSession();
-            }
+            // 保存完立刻把会话和历史里的副本也换成保存后的版本，别留防抖窗口期
+            // （之前只走 450ms 防抖保存，立刻刷新/重开会读到保存前的旧副本）
+            persistSessionNow();
+            if (typeof storage !== 'undefined' && storage.addToHistory)
+                storage.addToHistory(session.file);
             if (!quiet) {
-                toastOk(canWriteDisk ? '已保存' : '已下载修改后的文件');
-                // 手动保存后回到只读，避免继续误改；quiet 自动保存保持编辑态
-                if (session && session.instance && session.editing) {
-                    session.editing = false;
-                    session.instance.setReadonly(true);
-                    document.body.classList.add('is-readonly');
+                // 手动保存后留在编辑态：之前会悄悄切回只读，用户再按退格/Delete/Ctrl+Z
+                // 全没反应，还以为“改的字符删不掉”。现在明确告诉用户保存结果和之后能干什么。
+                if (canWriteDisk) {
+                    toastOk(`已保存到原文件 ${session.file.name}，可继续编辑`, 5000);
+                }
+                else {
+                    toastOk(`已保存：下载了 ${session.file.name}（浏览器不能直接写回原文件）。可继续编辑；不要了点 ⋯ 菜单里的“放弃更改”`, 6000);
                 }
             }
             return true;
@@ -239,18 +271,28 @@
         // 双击正文进入编辑；保存后可再回到只读
         if (!host._mdEditBound) {
             host._mdEditBound = true;
-            host.addEventListener('dblclick', () => {
+            host.addEventListener('dblclick', (e) => {
                 if (!session || !session.instance)
                     return;
                 if (session.editing)
                     return;
+                // 进编辑不该动侧栏：先记下侧栏状态，进完编辑如果变了就恢复。
+                // （2026-12-11 实测：双击进编辑侧栏自己收起来了；代码里三处折叠入口
+                //  都不是双击直接触发的，无头复现也没复现出来，先加这道防线兜底）
+                const sidebar = document.getElementById('sidebar');
+                const sidebarCls = sidebar ? sidebar.className : '';
                 session.editing = true;
                 document.body.classList.remove('is-readonly');
                 session.instance.setReadonly(false);
+                // 双击进编辑后，把光标放到双击的位置（之前只切了只读状态，没定位）
                 try {
-                    session.instance; /* focus handled by milkdown */
+                    if (typeof session.instance.focusAt === 'function') {
+                        session.instance.focusAt(e.clientX, e.clientY);
+                    }
                 }
                 catch (_) { }
+                if (sidebar && sidebar.className !== sidebarCls)
+                    sidebar.className = sidebarCls;
                 if (typeof toast !== 'undefined')
                     toast.info('已进入编辑');
             });
@@ -283,10 +325,77 @@
         }
         requestAnimationFrame(() => markScrollableTables(host));
         setTimeout(() => markScrollableTables(host), 300);
+        // 表格横滚提示：窗口尺寸变了、内容滚动了都重算（之前只在打开/标题变时算一次）
+        const onTableResize = () => scheduleTableRecalc();
+        const onTableScroll = () => scheduleTableRecalc();
+        window.addEventListener('resize', onTableResize);
+        host.addEventListener('scroll', onTableScroll, true);
+        tableRecalcHandlers = { onTableResize, onTableScroll, host };
         return true;
     }
     function isDirty() { return dirty; }
     function getSession() { return session; }
+    // 立刻把会话（localStorage）写成当前这份，避免 450ms 防抖窗口期内刷新/重开
+    // 读到保存前的旧副本。保存、放弃更改后都走这里。
+    function persistSessionNow() {
+        try {
+            if (typeof fileManager !== 'undefined' && fileManager.buildOpenSession && typeof storage !== 'undefined') {
+                storage.saveSession(fileManager.buildOpenSession());
+            }
+        }
+        catch (_) { }
+    }
+    // 能不能放弃更改：正在编辑、有改动、且有原文快照可回
+    function canDiscardChanges() {
+        if (!session || !session.file)
+            return false;
+        if (!dirty)
+            return false;
+        const orig = session.file.originalContent;
+        if (orig == null)
+            return false;
+        return session.file.content !== orig;
+    }
+    // 只清内存里的改动、不重挂编辑器：正文换回原文、清掉脏标记。
+    // 调用方随后重新打开文件（重挂时 destroy 看到 dirty 已清，不会把旧改动存回去）。
+    function discardUnsavedChanges() {
+        if (!canDiscardChanges())
+            return false;
+        const orig = session.file.originalContent;
+        session.file.content = orig;
+        session.workingMarkdown =
+            typeof markdownParser !== 'undefined' && markdownParser.removeFrontmatter
+                ? markdownParser.removeFrontmatter(orig)
+                : orig;
+        dirty = false;
+        document.body.classList.remove('is-dirty');
+        return true;
+    }
+    // 放弃更改，回到打开时的原文：换回原文、重挂、把会话和历史里的副本也同步换成原文
+    async function revertToOriginal() {
+        if (!session || !session.file) {
+            toastInfo('没有打开的文件');
+            return false;
+        }
+        if (!canDiscardChanges()) {
+            toastInfo('没有未保存的更改');
+            return false;
+        }
+        const file = session.file;
+        const raw = file.originalContent;
+        const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?/);
+        const frontmatterRaw = fmMatch ? fmMatch[0] : '';
+        const body = typeof markdownParser !== 'undefined' ? markdownParser.removeFrontmatter(raw) : raw;
+        discardUnsavedChanges();
+        const ok = await open(file, body, frontmatterRaw);
+        if (!ok)
+            return false;
+        persistSessionNow();
+        if (typeof storage !== 'undefined' && storage.addToHistory)
+            storage.addToHistory(file);
+        toastOk('已放弃更改，回到打开时的原文');
+        return true;
+    }
     // 快捷键保存
     document.addEventListener('keydown', (e) => {
         const mod = e.metaKey || e.ctrlKey;
@@ -324,6 +433,6 @@
             catch (_) { }
         }
     });
-    window.liveEditor = { open, destroy, save, isDirty, getSession, canUse };
+    window.liveEditor = { open, destroy, save, isDirty, getSession, canUse, canDiscardChanges, discardUnsavedChanges, revertToOriginal };
 })();
 //# sourceMappingURL=live-editor.js.map
