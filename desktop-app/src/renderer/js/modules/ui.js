@@ -115,7 +115,7 @@ class TabManager {
     const tab = { file: null, isEmpty: true, element: null };
     this.tabs.push(tab);
     this.activateTab(this.tabs.length - 1);
-    this.showBar();
+    this.render();
   }
 
   addOrActivateTab(file) {
@@ -128,7 +128,8 @@ class TabManager {
     const tab = { file, element: null };
     this.tabs.push(tab);
     this.activateTab(this.tabs.length - 1);
-    this.showBar();
+    // 新开的标签要画出来，否则标签条出现时是空的（原来只在关闭标签时才重画）
+    this.render();
   }
 
   activateTab(idx) {
@@ -157,8 +158,10 @@ class TabManager {
     this.render();
   }
 
-  showBar() { this.bar?.classList.remove('hidden'); }
-  hideBar() { if (this.tabs.length === 0) this.bar?.classList.add('hidden'); }
+  // 只开了一个文件时不显示文件标签条：顶栏左边已经是文件名，对齐预览稿的单行顶栏。
+  // 打开两个及以上标签时才出现，多标签切换功能保留。
+  showBar() { this.bar?.classList.toggle('hidden', this.tabs.length <= 1); }
+  hideBar() { if (this.tabs.length <= 1) this.bar?.classList.add('hidden'); }
 
   activateNext(backward = false) {
     if (this.tabs.length <= 1) return;
@@ -172,7 +175,7 @@ class TabManager {
     this.list.innerHTML = this.tabs.map((t, i) => `
       <button class="tab-item${i === this.activeTab ? ' active' : ''}" data-index="${i}" draggable="true" role="tab" aria-selected="${i === this.activeTab}">
         <span class="tab-title">${Utils.escapeHtml(t.file?.name || '新建标签页')}</span>
-        <button class="tab-close" data-close="${i}" aria-label="关闭" title="关闭">${Icons.x({ size: 12 })}</button>
+        <span class="tab-close" data-close="${i}" role="button" aria-label="关闭" title="关闭">${Icons.x({ size: 12 })}</span>
       </button>
     `).join('');
     this.list.querySelectorAll('.tab-item').forEach(btn => {
@@ -185,6 +188,7 @@ class TabManager {
         this.closeTab(Number(e.target.closest('.tab-close').dataset.close));
       });
     });
+    this.showBar();
   }
 }
 

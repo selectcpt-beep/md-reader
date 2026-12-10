@@ -9,7 +9,7 @@ const CONFIG = {
 
   // UI 配置
   ui: {
-    defaultTheme: 'light',
+    defaultTheme: 'dark',
     fontSize: 16,
     lineHeight: 1.6,
   },

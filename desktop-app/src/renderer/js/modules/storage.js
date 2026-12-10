@@ -18,7 +18,11 @@ class Storage {
   }
 
   getConfig() {
-    return this.get('config', { theme: CONFIG.ui.defaultTheme });
+    const cfg = this.get('config', null);
+    // 只在没存过配置、或存过配置但没存主题时，用默认主题；已存的主题原样保留
+    if (!cfg) return { theme: CONFIG.ui.defaultTheme };
+    if (!cfg.theme) return { ...cfg, theme: CONFIG.ui.defaultTheme };
+    return cfg;
   }
 
   setConfig(c) { this.set('config', c); }

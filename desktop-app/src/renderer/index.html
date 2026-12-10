@@ -90,7 +90,7 @@
   <!-- 主题预应用：避免刷新时 light→dark 闪烁 -->
   <script src="js/theme-preapply.js"></script>
 </head>
-<body class="theme-light">
+<body>
 
   <div id="app" class="app-container">
 
@@ -136,8 +136,7 @@
 
       <header class="toolbar">
         <div class="toolbar-left">
-          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="菜单" data-icon="menu"></button>
-          <button id="save-file-btn" class="icon-btn" aria-label="保存" data-icon="save" title="保存 (Ctrl/Cmd+S)"></button>
+          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="展开侧栏" title="展开侧栏" data-icon="menu"></button>
           <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
         </div>
         <div class="toolbar-right">
@@ -182,18 +181,20 @@
 
           <button id="shortcuts-btn" class="icon-btn" aria-label="快捷键" title="快捷键 ?" data-icon="keyboard"></button>
 
+          <button id="save-file-btn" class="icon-btn" aria-label="保存" data-icon="save" title="保存 (Ctrl/Cmd+S)"></button>
+
           <span class="toolbar-divider"></span>
 
           <div class="search-box">
             <span class="search-icon" data-icon="search"></span>
-            <input type="text" id="search-input" placeholder="搜索文档…  Enter 跳转" class="search-input">
+            <input type="text" id="search-input" placeholder="搜索文档" title="Enter 跳到下一处" class="search-input">
             <span id="search-count" class="search-count hidden">0/0</span>
           </div>
         </div>
       </header>
 
       <!-- 标签页栏 -->
-      <div id="tab-bar" class="tab-bar hidden">
+      <div id="tab-bar" class="doc-tabs hidden">
         <div id="tab-list" class="tab-list" role="tablist"></div>
         <button id="new-tab-btn" class="tab-new-btn" aria-label="新建标签页" data-icon="plus" title="新建标签页 (Ctrl+T)"></button>
       </div>

@@ -654,7 +654,7 @@ code, pre, kbd {
 .search-count.hidden { display: none; }
 
 /* 标签页栏 */
-.tab-bar {
+.doc-tabs {
   height: 36px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
@@ -665,7 +665,7 @@ code, pre, kbd {
   overflow-x: auto;
   flex-shrink: 0;
 }
-.tab-bar.hidden { display: none; }
+.doc-tabs.hidden { display: none; }
 
 .tab-list {
   display: flex;
@@ -1910,4 +1910,170 @@ body:not(.is-editing) #save-file-btn {
 .sidebar .file-row.active,
 .sidebar .file-row.active:hover {
   background: rgba(255, 255, 255, 0.08);
+}
+
+/* ============================================================ */
+/* 2026-12-10 界面重排：按黑色毛玻璃预览稿排成三块浮板              */
+/* 预览稿：左/右 250 宽毛玻璃，板间距 12，外圈留白 14；              */
+/* 中间深色实底，顶栏一行：左文件名，右 ☀ ☾ + 搜索文档              */
+/* ============================================================ */
+.sidebar,
+.meta-panel {
+  width: 250px;
+}
+
+/* 顶栏一行：左边原来汉堡、保存、文件名三个块级按钮竖着叠成三行，改成横排 */
+.toolbar {
+  padding: 14px 16px;
+  min-height: 57px;
+  box-sizing: border-box;
+}
+.toolbar-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.toolbar-right {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+#current-filename {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--reader-text, var(--text-primary));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#current-filename.toolbar-hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* 桌面端侧栏展开时，顶栏左边不放汉堡；侧栏收起后它是再次展开的入口 */
+@media (min-width: 641px) {
+  #app:has(> #sidebar:not(.collapsed)) .toolbar .mobile-menu-btn {
+    display: none;
+  }
+}
+
+/* 顶栏右侧：去掉分段底框和竖分隔线，按钮做成透明小图标 */
+.toolbar .theme-toggle {
+  background: transparent;
+  padding: 0;
+  gap: 2px;
+}
+.toolbar .toolbar-divider {
+  display: none;
+}
+.toolbar .icon-btn,
+.toolbar .theme-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 6px;
+}
+.toolbar .icon-btn:hover,
+.toolbar .theme-btn:hover {
+  background: rgba(127, 127, 127, 0.14);
+  color: var(--reader-text, var(--text-primary));
+}
+.toolbar .theme-btn.active {
+  background: transparent;
+  color: var(--reader-text, var(--text-primary));
+  box-shadow: none;
+}
+.toolbar .search-input {
+  background: transparent;
+  border: 1px solid rgba(127, 127, 127, 0.28);
+  border-radius: 8px;
+  padding: 4px 10px 4px 28px;
+  color: var(--reader-text, var(--text-primary));
+}
+.toolbar .search-input::placeholder {
+  color: #9a968f;
+}
+body.theme-dark .toolbar .search-input {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* 多标签时的文件标签条：跟中间阅读底同色，不再出现一条浅灰带 */
+.doc-tabs {
+  background: var(--reader-bg);
+  border-bottom: 1px solid var(--border-color);
+}
+.doc-tabs .tab-item {
+  background: transparent;
+  color: var(--text-secondary);
+}
+.doc-tabs .tab-item.active {
+  background: rgba(127, 127, 127, 0.14);
+  color: var(--reader-text, var(--text-primary));
+  border-color: transparent;
+}
+
+/* 右栏在黑色毛玻璃上：浅色主题下 --text-primary 是深色，右栏列表会看不见 */
+.meta-panel,
+.meta-panel .meta-content,
+.meta-panel .related-title,
+.meta-panel .meta-section h4,
+.meta-panel .related-list a {
+  color: var(--glass-text);
+}
+.meta-panel .meta-section h4 {
+  color: #aaa59e;
+  font-weight: 400;
+}
+.meta-panel .related-list a {
+  color: #ddd9d3 !important;
+}
+.meta-panel .related-list a:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 正文位置：Milkdown 自带左右 120px 内边距，再叠加外层 48px 和 800px 居中，正文被挤到中间。
+   预览稿正文从中间板左边约 56px 处开始、靠左排。只在深色主题下对齐预览稿；浅色/羊皮纸保留原来的居中行宽。 */
+body.theme-dark.is-editing #content-source {
+  max-width: none;
+  margin: 0;
+  padding: 36px 56px 28px;
+}
+body.theme-dark .milkdown .ProseMirror {
+  padding: 0;
+}
+
+/* 代码块：Milkdown 深色主题的外框是褐色 #18120b，预览稿是阅读底上叠一层很淡的白 */
+body.theme-dark .milkdown .milkdown-code-block {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+/* 表格：预览稿只有横向细分隔线，没有竖线和表头底色 */
+body.theme-dark .milkdown .milkdown-table-block th,
+body.theme-dark .milkdown .milkdown-table-block td {
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 12px;
+}
+body.theme-dark .markdown-body th,
+body.theme-dark .markdown-body td {
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+body.theme-dark .markdown-body th {
+  background: transparent;
+}
+
+/* 左栏：选中文件左侧的蓝色竖条、蓝色标志，预览稿里没有 */
+.sidebar .file-row.is-recent {
+  border-left-color: transparent;
+}
+.sidebar .app-logo {
+  color: var(--glass-text);
+}
+/* 代码块里面的编辑区用的是 CodeMirror one-dark 的蓝灰底 #282c34，和外面那层不一致；统一成预览稿的淡白叠层 */
+body.theme-dark .milkdown .milkdown-code-block .cm-editor,
+body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
+  background: transparent !important;
 }

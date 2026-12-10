@@ -3,7 +3,7 @@
   try {
     const raw = localStorage.getItem('mdreader_config');
     const cfg = raw ? JSON.parse(raw) : null;
-    let theme = cfg?.theme || 'light';
+    let theme = cfg?.theme || 'dark'; // 没存过主题时默认深色，对齐黑色毛玻璃预览稿
     if (theme === 'auto') {
       theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
@@ -15,6 +15,6 @@
       });
     }
   } catch (e) {
-    // 忽略解析失败，保持默认浅色
+    // 忽略解析失败，保持默认深色
   }
 })();
