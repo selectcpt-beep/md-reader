@@ -1,0 +1,8 @@
+# Windows 检出时保持 LF，避免测试里按 \n 匹配源码在 windows-latest 上失败
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.woff binary
+*.woff2 binary

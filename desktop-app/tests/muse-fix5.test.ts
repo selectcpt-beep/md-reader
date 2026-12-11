@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const readSrc = (rel: string) =>
-  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 const liveEditor = readSrc('../src/renderer/js/modules/live-editor.js');
 const milkdownEntry = readSrc('../src/renderer/js/editor/milkdown-entry.js');

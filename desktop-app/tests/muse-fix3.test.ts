@@ -14,7 +14,7 @@ import { buildDecorations } from '../src/renderer/js/editor/vitepress-containers
 import { matchContainerOpen } from '../src/renderer/js/editor/plugin-utils.js';
 
 const readSrc = (rel: string) =>
-  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 // ---------- 容器列表：整个列表只装饰一次 ----------
 

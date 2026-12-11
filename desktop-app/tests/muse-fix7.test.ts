@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const liveEditor = fs.readFileSync(path.join(root, 'src/renderer/js/modules/live-editor.js'), 'utf8');
+const liveEditor = fs.readFileSync(path.join(root, 'src/renderer/js/modules/live-editor.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function dblclickBody() {
   const start = liveEditor.indexOf("host.addEventListener('dblclick'");
