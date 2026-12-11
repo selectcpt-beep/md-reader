@@ -67,6 +67,10 @@ describe('A3：标题清洗（目录只留干净文字）', () => {
     ['Mixed **bold** and [link](https://example.com) tail {#mixed}', 'Mixed bold and link tail'],
     ['`code` in heading', 'code in heading'],
     ['Title <span>tag</span>', 'Title tag'],
+    // Vue 文档：行内代码里的 <template> 是要显示的文字，不能当 HTML 标签删掉
+    ['`v-for` on `<template>` {#v-for-on-template}', 'v-for on <template>'],
+    ['Using `<script setup>`', 'Using <script setup>'],
+    ['`<b>bold</b>` and <i>tag</i>', '<b>bold</b> and tag'],
   ];
   it.each(cases)('plugin-utils：%s → %s', (input, expected) => {
     expect(cleanHeadingText(input)).toBe(expected);
