@@ -1186,11 +1186,18 @@ body:not(.has-file) .status-bar { display: none; }
    .markdown-body 撑到 2281px，整页横滚、长链接和行内代码也跟着出界）。
    表格自己在框里横滚，跟编辑器里的 .tableWrapper 一个做法。
    （编辑器路径不动：表在 .tableWrapper 包壳里横滚，已经是好的。） */
-.markdown-body table {
+/* 编辑器的 #milkdown-root 也带 markdown-body，这条不能套到编辑器的表上：
+   display:block + max-width:100% 会把表锁在栏宽里，列被挤窄，「第 126 期」断成三行，
+   表体又比表框宽出一截，右边列被裁。编辑器的表交给外层 .milkdown-table-block 横滚。 */
+.markdown-body:not(.milkdown-root) table {
   display: block;
   width: 100% !important;
   max-width: 100%;
   overflow-x: auto !important;
+}
+.milkdown .milkdown-table-block table.children {
+  display: table !important;
+  max-width: none !important;
 }
 
 .markdown-body th,
