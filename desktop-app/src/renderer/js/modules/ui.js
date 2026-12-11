@@ -1074,6 +1074,9 @@ class UI {
 
   captureTabScroll() {
     if (!fileManager.currentFile) return;
+    // 刷新后按顺序重开各个标签时，阅读区还停在顶部、位置也还没恢复；
+    // 这时记下来会把会话里存好的位置和锚点盖成 0。恢复期间不记。
+    if (fileManager._restoringSession) return;
     const key = fileManager.storageKey(fileManager.currentFile);
     const pane = document.getElementById('reader-source');
     if (!pane) return;
@@ -1089,7 +1092,9 @@ class UI {
   proseChildren(pane) {
     const pm = pane.querySelector('.ProseMirror');
     if (!pm) return null;
-    return [...pm.children].filter((el) => !el.classList.contains('ProseMirror-widget') || el.getBoundingClientRect().height > 0);
+    // 开头的虚拟光标是装饰节点，不是正文块：编辑过后它会有高度，刷新后没点过正文时高度为 0。
+    // 按高度决定算不算，会让“第几块”在编辑前后差 1，刷新恢复就落到下一块。装饰节点一律不算。
+    return [...pm.children].filter((el) => !el.classList.contains('ProseMirror-widget') && !el.classList.contains('prosemirror-virtual-cursor'));
   }
 
   captureAnchor(pane) {
@@ -1098,7 +1103,7 @@ class UI {
     const paneTop = pane.getBoundingClientRect().top;
     for (let i = 0; i < kids.length; i++) {
       const r = kids[i].getBoundingClientRect();
-      if (r.bottom > paneTop + 1) return { i, off: Math.round(r.top - paneTop) };
+      if (r.bottom > paneTop + 1) return { i, off: Math.round(r.top - paneTop), h: Math.round(r.height) };
     }
     return null;
   }
@@ -1109,7 +1114,16 @@ class UI {
     const el = kids && kids[anchor.i];
     if (!el) return false;
     const paneTop = pane.getBoundingClientRect().top;
-    const delta = (el.getBoundingClientRect().top - paneTop) - (anchor.off || 0);
+    let off = anchor.off || 0;
+    // 视口顶部落在代码块中间时，刷新后这块若还是较矮的占位（或反过来），
+    // 按记下的块高把偏移换成块内比例，等它换成真实高度后再换回来。
+    // 只对代码块按比例换算：代码块的占位和真实内容是整块一起变高变矮。
+    // 表格块高度变了多半是底下多出或少了「左右滑动看更多列」提示，行本身没变，按比例换算反而会偏。
+    if (off < 0 && anchor.h > 0 && el.classList.contains('milkdown-code-block')) {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0 && Math.abs(h - anchor.h) > 2) off = Math.round(off * h / anchor.h);
+    }
+    const delta = (el.getBoundingClientRect().top - paneTop) - off;
     if (Math.abs(delta) > 1) pane.scrollTop += delta;
     return true;
   }

@@ -872,6 +872,18 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   }
 
   async restoreOpenSession(): Promise<void> {
+    this._restoringSession = true;
+    try {
+      await this.restoreOpenSessionInner();
+    } finally {
+      // 各文件的位置恢复排在 rAF 里，稍后再放开记录
+      setTimeout(() => { this._restoringSession = false; }, 800);
+    }
+  }
+
+  _restoringSession = false;
+
+  async restoreOpenSessionInner(): Promise<void> {
     const session = storage.getSession();
     if (!session || !session.version) return;
     const tabItems = Array.isArray(session.tabs) ? session.tabs : [];

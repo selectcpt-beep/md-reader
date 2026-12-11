@@ -243,6 +243,9 @@
         markDirty(md);
         // 编辑中左侧目录跟着正文标题变（短防抖，标题没变不重绘）
         scheduleTocRefresh(md);
+        // 编辑会重画表格容器，上面的 is-scrollable 跟着丢了，「左右滑动看更多列」消失、表格块变矮；
+        // 标题没变时目录刷新会直接返回，不会顺带重算，所以这里单独重算一次。
+        scheduleTableRecalc();
       },
     });
 
