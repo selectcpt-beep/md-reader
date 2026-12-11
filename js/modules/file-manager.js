@@ -425,10 +425,18 @@ class FileManager {
         if (typeof ui !== 'undefined' && typeof ui.captureTabScroll === 'function') {
             ui.captureTabScroll();
         }
+        // 从这里到新文件位置恢复完之前，阅读区换成新正文时可能先跳到别处（例如上次光标在文末，
+        // 挂载时被带到文末）并触发滚动事件。这时记下的是还没恢复的位置，会把这个标签存好的位置盖掉，
+        // 切回来就停在文末。这段时间不记。
+        if (typeof ui !== 'undefined')
+            ui._suspendTabScrollCapture = true;
         // 文件夹文件：按需经 IPC 读取
         if (file.content == null) {
-            if (!file.absPath)
+            if (!file.absPath) {
+                if (typeof ui !== 'undefined')
+                    ui._suspendTabScrollCapture = false;
                 return;
+            }
             try {
                 const { content, size } = await window.api.fs.readFile(file.absPath);
                 file.content = content;
@@ -439,6 +447,8 @@ class FileManager {
             catch (e) {
                 console.error('[FileManager] 读取文件失败', e);
                 toast.error('读取文件失败：' + e.message);
+                if (typeof ui !== 'undefined')
+                    ui._suspendTabScrollCapture = false;
                 return;
             }
         }
@@ -498,6 +508,11 @@ class FileManager {
             }
             catch (err) {
                 console.warn('[restorePosition] 失败', err);
+            }
+            finally {
+                if (typeof ui !== 'undefined' && (!this.currentFile || this.storageKey(this.currentFile) === this.storageKey(file))) {
+                    ui._suspendTabScrollCapture = false;
+                }
             }
         });
         ui.updateFilename(file.name);
