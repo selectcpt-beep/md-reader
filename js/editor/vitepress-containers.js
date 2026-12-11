@@ -116,6 +116,13 @@ function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLi
             (middleCount === 0 && !openHasBody ? ' md-container-last' : '');
         decos.push(Decoration.node(openBlock.pos, openBlock.pos + openBlock.node.nodeSize, { class: cls }));
     }
+    else if (openHasBody) {
+        // 开头 :::info 后面没空行就直接跟正文（:::info\n第一段）：正文和围栏在同一块里，
+        // 这块要当盒子的顶，否则第一段会露在盒子外面、贴着左边
+        decos.push(Decoration.node(openBlock.pos, openBlock.pos + openBlock.node.nodeSize, {
+            class: `md-container md-container-${open.kind} md-container-first`,
+        }));
+    }
     else {
         decos.push(Decoration.node(openBlock.pos, openBlock.pos + openBlock.node.nodeSize, {
             class: 'md-container-fence',
@@ -157,9 +164,15 @@ function decorateMultiBlock(decos, blocks, i, closeIdx, open, openLines, closeLi
         const lastLine = closeLines[closeLines.length - 1];
         hideRange(decos, lastLine.from, lastLine.to);
         hideBreak(decos, closeLines[closeLines.length - 2].breakAfter);
-        decos.push(Decoration.node(closeBlock.pos, closeBlock.pos + closeBlock.node.nodeSize, {
-            class: `md-container md-container-${open.kind} md-container-last`,
-        }));
+        // 收尾 ::: 紧跟在列表最后一项后面（中间没空行）时，收尾块就是列表项里的段落。
+        // 列表整体已经装饰过，这里再给段落加盒子，列表项里会多出一截断开的左边线。
+        const closeInDecoratedList = decoratedLists.size > 0 && !!enclosingList(closeBlock.pos) &&
+            decoratedLists.has(enclosingList(closeBlock.pos).pos);
+        if (!closeInDecoratedList) {
+            decos.push(Decoration.node(closeBlock.pos, closeBlock.pos + closeBlock.node.nodeSize, {
+                class: `md-container md-container-${open.kind} md-container-last`,
+            }));
+        }
     }
 }
 function buildDecorations(doc) {

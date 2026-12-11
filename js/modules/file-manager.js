@@ -834,6 +834,9 @@ class FileManager {
                 readProgress: storage.getProgress(key) || f.readProgress || 0,
                 lastOpened: f.lastOpened || 0,
                 scrollTop: (this.currentFile && this.storageKey(this.currentFile) === key) ? scrollTop : (ui?._tabScroll?.[key] || 0),
+                anchor: (this.currentFile && this.storageKey(this.currentFile) === key)
+                    ? ((typeof ui !== 'undefined' && ui.captureAnchor && pane ? ui.captureAnchor(pane) : null) || ui?._tabAnchor?.[key] || null)
+                    : (ui?._tabAnchor?.[key] || null),
             };
         };
         // files：工作区列表；没有正文的（文件夹扫描占位）保留元数据
@@ -882,6 +885,11 @@ class FileManager {
                 const key = item.key || item.absPath || item.path;
                 if (key && typeof item.scrollTop === 'number')
                     ui._tabScroll[key] = item.scrollTop;
+                if (key && item.anchor && typeof item.anchor.i === 'number') {
+                    if (!ui._tabAnchor)
+                        ui._tabAnchor = Object.create(null);
+                    ui._tabAnchor[key] = item.anchor;
+                }
             });
         }
         this.renderFileTree();
