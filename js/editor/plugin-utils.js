@@ -36,9 +36,17 @@ export function cleanHeadingText(text) {
     t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
     t = t.replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1');
     // 自链接 <https://...>：留网址；其余 HTML 标签去掉
+    // 行内代码先取出来放一边：里面的 <template> 这类尖括号是要显示的文字，
+    // 不能被下面“去 HTML 标签”一起删掉（之前目录里显示成 “v-for on ``”）。
+    // 放回去时目录用 escapeHtml 输出，不会当成真标签执行。
+    const codes = [];
+    t = t.replace(/`([^`]+)`/g, (_, c) => {
+        codes.push(c);
+        return `\u0000${codes.length - 1}\u0000`;
+    });
     t = t.replace(/<(https?:[^>\s]+)>/g, '$1');
     t = t.replace(/<[^>]+>/g, '');
-    // 行内代码、加粗、斜体、删除线：只留文字
+    // 加粗、斜体、删除线：只留文字
     t = t.replace(/`([^`]+)`/g, '$1');
     t = t.replace(/\*\*([^*]+)\*\*/g, '$1');
     t = t.replace(/__([^_]+)__/g, '$1');
@@ -47,6 +55,7 @@ export function cleanHeadingText(text) {
     // 徽章去掉后常剩一个孤零零的分隔符 "·"：收尾
     t = t.replace(/\s*·\s*$/, '');
     t = t.replace(/\s{2,}/g, ' ').trim();
+    t = t.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
     return t;
 }
 // ---- VitePress 容器：按“行”解析（vitepress-containers.js 与 marked 只读渲染共用）----

@@ -1693,7 +1693,8 @@ kbd {
 .toast-host {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  /* 底部状态栏约 36px 高，提示要停在它上面，不压住“已读 / 字数” */
+  bottom: 52px;
   z-index: 1100;
   display: flex;
   flex-direction: column;
@@ -2999,4 +3000,11 @@ body.is-dirty .mobile-save-btn {
    让 .milkdown 跟外层 .markdown-body 的字号走（那里已经是 rem，且带阅读样式的字号档）。 */
 .milkdown-root .milkdown {
   font-size: inherit;
+}
+
+/* 手机状态栏约 28px 高，提示同样停在它上面 */
+@media (max-width: 640px) {
+  .toast-host {
+    bottom: 44px;
+  }
 }

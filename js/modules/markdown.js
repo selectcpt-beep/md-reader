@@ -9,6 +9,14 @@ function cleanHeadingText(text) {
     t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
     t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
     t = t.replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1');
+    // 行内代码先取出来放一边：里面的 <template> 这类尖括号是要显示的文字，
+    // 不能被下面“去 HTML 标签”一起删掉（之前目录里显示成 “v-for on ``”）。
+    // 放回去时目录用 escapeHtml 输出，不会当成真标签执行。
+    const codes = [];
+    t = t.replace(/`([^`]+)`/g, (_, c) => {
+        codes.push(c);
+        return `\u0000${codes.length - 1}\u0000`;
+    });
     t = t.replace(/<(https?:[^>\s]+)>/g, '$1');
     t = t.replace(/<[^>]+>/g, '');
     t = t.replace(/`([^`]+)`/g, '$1');
@@ -18,6 +26,7 @@ function cleanHeadingText(text) {
     t = t.replace(/~~([^~]+)~~/g, '$1');
     t = t.replace(/\s*·\s*$/, '');
     t = t.replace(/\s{2,}/g, ' ').trim();
+    t = t.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
     return t;
 }
 // VitePress 容器行解析（与 plugin-utils.js 里的 parseContainerLines 同一套规则）。
