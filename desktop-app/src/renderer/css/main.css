@@ -2969,3 +2969,27 @@ body.is-dirty .mobile-save-btn {
   .toolbar-shortcuts-btn { display: none; }
 }
 
+
+/* 提示块左右内边距：Milkdown 的 `.milkdown * { padding: 0 }` 加上
+   `.milkdown .ProseMirror p { padding: 4px 0 }` 把容器的左右 14px 内边距盖掉了，
+   正文和徽章贴到左边线上。这里用更高的优先级补回来。 */
+.milkdown .ProseMirror p.md-container,
+.milkdown .ProseMirror .md-container-title {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+.milkdown .ProseMirror ul.md-container,
+.milkdown .ProseMirror ol.md-container {
+  padding: 4px 14px 10px 14px;
+}
+.milkdown .ProseMirror ul.md-container .milkdown-list-item-block,
+.milkdown .ProseMirror ol.md-container .milkdown-list-item-block {
+  padding-left: 6px;
+}
+
+/* 缩放没作用到正文：Milkdown 给 .milkdown 写死了 --crepe-base-font-size 16px，
+   根字号随 --zoom-factor 变了，正文仍是 16px，Ctrl+滚轮只改顶栏百分比。
+   让 .milkdown 跟外层 .markdown-body 的字号走（那里已经是 rem，且带阅读样式的字号档）。 */
+.milkdown-root .milkdown {
+  font-size: inherit;
+}

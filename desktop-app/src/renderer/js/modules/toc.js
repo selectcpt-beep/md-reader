@@ -105,12 +105,47 @@ class TOC {
     } else {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+    // 代码块在屏幕外时先用较矮的占位，滚到跟前才换成真正的代码块，上面的内容会变高，
+    // 第一次跳过去标题会停在阅读区中间偏下。滚动停稳后按标题当前的位置再校正几次。
+    if (pane) this.settleJump(el, pane, id, index);
     // 跳转闪烁
     el.classList.remove('heading-flash');
     void el.offsetWidth;
     el.classList.add('heading-flash');
     setTimeout(() => el.classList.remove('heading-flash'), 1600);
     this.highlightIndex(index >= 0 ? index : null, el.id || id);
+  }
+
+  settleJump(el, pane, id, index) {
+    if (this._settleCancel) this._settleCancel();
+    let cancelled = false;
+    const timers = [];
+    const cancel = () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+      for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown']) window.removeEventListener(ev, cancel, true);
+      this._settleCancel = null;
+    };
+    const fix = () => {
+      if (cancelled) return;
+      // 代码块换成真实高度时编辑器会重建标题节点，原来的 el 会脱离文档，按序号重新找
+      if (!el.isConnected) {
+        const again = this.resolveHeadingElement(id, index);
+        if (!again) return;
+        el = again;
+      }
+      const delta = el.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+      if (Math.abs(delta) > 2) pane.scrollTop += delta;
+    };
+    // 平滑滚动大约 1 秒内结束；之后代码块陆续换成真实高度，所以多校几次
+    [1100, 1400, 1800, 2400].forEach((ms) => timers.push(setTimeout(fix, ms)));
+    timers.push(setTimeout(cancel, 2600));
+    // 等平滑滚动开始后再监听用户操作，避免把点击本身算进去
+    setTimeout(() => {
+      if (cancelled) return;
+      for (const ev of ['wheel', 'touchstart', 'keydown', 'mousedown']) window.addEventListener(ev, cancel, true);
+    }, 50);
+    this._settleCancel = cancel;
   }
 
   // 高亮大纲第 index 项；没有序号时退回按 id 匹配
@@ -126,7 +161,15 @@ class TOC {
     this.activeIndex = (index !== null && index !== undefined) ? index : null;
     this.activeId = id || null;
     if (activeBtn) {
-      activeBtn.scrollIntoView({ block: 'nearest' });
+      // 只滚目录列表自己，不用 scrollIntoView：窄屏抽屉在屏幕外时，
+      // scrollIntoView 会连带把阅读区横着/竖着挪一下，刷新恢复的位置就被带偏
+      const box = activeBtn.closest('.panel') || activeBtn.parentElement;
+      if (box && box.scrollHeight > box.clientHeight) {
+        const br = activeBtn.getBoundingClientRect();
+        const cr = box.getBoundingClientRect();
+        if (br.top < cr.top) box.scrollTop -= cr.top - br.top;
+        else if (br.bottom > cr.bottom) box.scrollTop += br.bottom - cr.bottom;
+      }
     }
   }
 

@@ -285,6 +285,8 @@ class UI {
         // 先把标签都建好，再打开第一个；openLocalFile 会把当前标签切回第一个
         loaded.forEach((f) => this.tabs.addOrActivateTab(f));
         await fileManager.openLocalFile(loaded[0]);
+        // 手机：从抽屉里「打开文件」选完后收起抽屉，否则抽屉还盖着刚打开的正文
+        if (window.matchMedia('(max-width: 640px)').matches) this.closeMobileDrawer();
       }
       e.target.value = '';
     });
@@ -1077,6 +1079,39 @@ class UI {
     if (!pane) return;
     if (!this._tabScroll) this._tabScroll = Object.create(null);
     this._tabScroll[key] = pane.scrollTop;
+    if (!this._tabAnchor) this._tabAnchor = Object.create(null);
+    const anchor = this.captureAnchor(pane);
+    if (anchor) this._tabAnchor[key] = anchor;
+  }
+
+  // 视口顶部落在哪个正文块上、离那块顶部多少像素。
+  // 刷新后屏幕外的代码块先是较矮的占位，按像素恢复会偏；按“第几块 + 偏移”恢复不受上面高度变化影响。
+  proseChildren(pane) {
+    const pm = pane.querySelector('.ProseMirror');
+    if (!pm) return null;
+    return [...pm.children].filter((el) => !el.classList.contains('ProseMirror-widget') || el.getBoundingClientRect().height > 0);
+  }
+
+  captureAnchor(pane) {
+    const kids = this.proseChildren(pane);
+    if (!kids || !kids.length) return null;
+    const paneTop = pane.getBoundingClientRect().top;
+    for (let i = 0; i < kids.length; i++) {
+      const r = kids[i].getBoundingClientRect();
+      if (r.bottom > paneTop + 1) return { i, off: Math.round(r.top - paneTop) };
+    }
+    return null;
+  }
+
+  applyAnchor(pane, anchor) {
+    if (!anchor || typeof anchor.i !== 'number') return false;
+    const kids = this.proseChildren(pane);
+    const el = kids && kids[anchor.i];
+    if (!el) return false;
+    const paneTop = pane.getBoundingClientRect().top;
+    const delta = (el.getBoundingClientRect().top - paneTop) - (anchor.off || 0);
+    if (Math.abs(delta) > 1) pane.scrollTop += delta;
+    return true;
   }
 
   restoreTabScroll(file) {
@@ -1089,6 +1124,53 @@ class UI {
       return true;
     }
     return false;
+  }
+
+  // 刷新恢复后的一小段时间里，编辑器还会继续排版（代码块工具条、字体等），
+  // 浏览器的滚动锚定会把阅读区再往下带几十像素。这里盯住恢复的位置，
+  // 期间只要不是用户自己滚（滚轮、触摸、按键、按下），被带走就拉回来。
+  holdRestoredScroll(file, pane, target, anchor) {
+    if (typeof target !== 'number' && !anchor) return;
+    if (this._holdScrollCancel) this._holdScrollCancel();
+    const key = fileManager.storageKey(file);
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      clearTimeout(endTimer);
+      for (const ev of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown']) {
+        window.removeEventListener(ev, stop, true);
+      }
+      pane.removeEventListener('scroll', onScroll);
+      this._holdScrollCancel = null;
+    };
+    const onScroll = () => {
+      if (stopped) return;
+      if (!fileManager.currentFile || fileManager.storageKey(fileManager.currentFile) !== key) { stop(); return; }
+      if (anchor && this.proseChildren(pane)) {
+        const before = pane.scrollTop;
+        this.applyAnchor(pane, anchor);
+        if (Math.abs(pane.scrollTop - before) > 1) {
+          this._restoring = true;
+          setTimeout(() => { this._restoring = false; }, 150);
+        }
+        return;
+      }
+      if (typeof target === 'number' && Math.abs(pane.scrollTop - target) > 1) {
+        // 拉回时触发的滚动事件不算用户滚动，不拿它重算进度
+        this._restoring = true;
+        pane.scrollTop = target;
+        setTimeout(() => { this._restoring = false; }, 150);
+      }
+    };
+    const timer = setInterval(onScroll, 100);
+    const endTimer = setTimeout(stop, 3000);
+    for (const ev of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown']) {
+      window.addEventListener(ev, stop, true);
+    }
+    pane.addEventListener('scroll', onScroll);
+    this._holdScrollCancel = stop;
   }
 
   clearSearchUI() {
@@ -1143,7 +1225,10 @@ class UI {
     setTimeout(() => { this._restoring = false; }, 600);
     // 优先用本标签记下的滚动位置，避免新开文档继承上一篇的文末空白
     if (this.restoreTabScroll(file)) {
+      const anchor = this._tabAnchor ? this._tabAnchor[fileManager.storageKey(file)] : null;
+      if (anchor) this.applyAnchor(pane, anchor);
       showSaved();
+      this.holdRestoredScroll(file, pane, pane.scrollTop, anchor);
       return;
     }
     const pos = storage.getPosition(file.absPath || file.path);
