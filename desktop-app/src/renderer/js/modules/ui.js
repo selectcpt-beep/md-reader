@@ -1077,6 +1077,8 @@ class UI {
     // 刷新后按顺序重开各个标签时，阅读区还停在顶部、位置也还没恢复；
     // 这时记下来会把会话里存好的位置和锚点盖成 0。恢复期间不记。
     if (fileManager._restoringSession) return;
+    // 切到另一个标签后、它的位置还没恢复前，不记（见 file-manager openFile）
+    if (this._suspendTabScrollCapture) return;
     const key = fileManager.storageKey(fileManager.currentFile);
     const pane = document.getElementById('reader-source');
     if (!pane) return;
