@@ -78,9 +78,9 @@ describe('Bug 1：双击后 0/30/100ms 守卫', () => {
     expect(milkdownEntry).toContain('correctTopGapClick(view, clientX, clientY)');
   });
 
-  it('live-editor 双击后 0/30/100ms 三次复查走 recheckTableLeak', () => {
-    expect(liveEditor).toContain('[0, 30, 100].forEach((ms) => {');
-    expect(liveEditor).toContain('recheckTableLeak(e.clientX, e.clientY)');
+  it('live-editor 双击后 0/30/100/200/400/700/1000ms 七次复查走 recheckTableLeak（第七轮：100ms 守卫不够，晚落稳在 300ms 后还会进表头）', () => {
+    expect(liveEditor).toContain('[0, 30, 100, 200, 400, 700, 1000].forEach((ms) => {');
+    expect(liveEditor).toContain('recheckTableLeak(gx, gy)');
   });
 
   it('延迟复查不再直接调 fixTableLeak（免得用户刚打的字又被挪走、多插段落）', () => {

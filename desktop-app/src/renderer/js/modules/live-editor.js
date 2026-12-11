@@ -305,15 +305,63 @@
             session.instance.fixTableLeak(e.clientX, e.clientY, false, true);
           }
         } catch (_) {}
-        [0, 30, 100].forEach((ms) => {
-          setTimeout(() => {
+        // 第七轮晚落稳守卫：双击选词可能在 100ms 守卫收工后才落回表头
+        // （探针 probe-gap7-late.cjs 已证实：300ms/700ms 再把选区设回表头词，
+        // 打字就进表头；50ms 内的守卫能拦住）。真浏览器主线程忙、选词落稳
+        // 晚，100ms 根本不够。所以：
+        // ① 延迟复查从 [0,30,100] 延长到 [0,30,100,200,400,700,1000]；
+        // ② 再加一道 selectionchange 快守卫：双击后 1000ms 内，选区一落回
+        //    表里就立刻拉回来，不用等到下一个定时点——用户 1 秒内打字也
+        //    不会进表头。
+        // 两道守卫都只在“点不在真单元格上、选区确实在表里”时才纠正
+        // （recheckTableLeak 里判）；用户一旦自己点了鼠标（接管），待复查
+        // 立刻撤，不跟用户抢光标；按了键也撤快守卫（定时复查仍留作后备，
+        // 打字后选区在新段落里、复查是空操作）；换了文件（session 变了）
+        // 也撤，不拿旧坐标去碰新文档。
+        const dblSession = session;
+        const gx = e.clientX, gy = e.clientY;
+        const guardUntil = Date.now() + 1000;
+        if (host._mdRecheckTimers) host._mdRecheckTimers.forEach(clearTimeout);
+        host._mdRecheckTimers = [];
+        [0, 30, 100, 200, 400, 700, 1000].forEach((ms) => {
+          host._mdRecheckTimers.push(setTimeout(() => {
             try {
-              if (session && session.instance && typeof session.instance.recheckTableLeak === 'function') {
-                session.instance.recheckTableLeak(e.clientX, e.clientY);
+              if (session === dblSession && session && session.instance && typeof session.instance.recheckTableLeak === 'function') {
+                session.instance.recheckTableLeak(gx, gy);
               }
             } catch (_) {}
-          }, ms);
+          }, ms));
         });
+        const disarmRecheckTimers = () => {
+          if (host._mdRecheckTimers) { host._mdRecheckTimers.forEach(clearTimeout); host._mdRecheckTimers = []; }
+          document.removeEventListener('mousedown', disarmRecheckTimers, true);
+        };
+        document.addEventListener('mousedown', disarmRecheckTimers, true);
+        setTimeout(disarmRecheckTimers, 1000);
+        let selGuardOff = false;
+        let selGuardTimer = null;
+        const disarmSelGuard = () => {
+          if (selGuardOff) return;
+          selGuardOff = true;
+          if (selGuardTimer) clearTimeout(selGuardTimer);
+          document.removeEventListener('selectionchange', onGuardSelChange);
+          document.removeEventListener('mousedown', disarmSelGuard, true);
+          document.removeEventListener('keydown', disarmSelGuard, true);
+        };
+        const onGuardSelChange = () => {
+          if (selGuardOff) return;
+          if (!dblSession || session !== dblSession || !session.instance) { disarmSelGuard(); return; }
+          if (Date.now() > guardUntil) { disarmSelGuard(); return; }
+          try {
+            if (typeof session.instance.recheckTableLeak === 'function') {
+              session.instance.recheckTableLeak(gx, gy);
+            }
+          } catch (_) {}
+        };
+        selGuardTimer = setTimeout(disarmSelGuard, 1000);
+        document.addEventListener('selectionchange', onGuardSelChange);
+        document.addEventListener('mousedown', disarmSelGuard, true);
+        document.addEventListener('keydown', disarmSelGuard, true);
         if (session.editing) return;
         const sidebar = document.getElementById('sidebar');
         const sidebarCls = sidebar ? sidebar.className : '';
