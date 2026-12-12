@@ -691,6 +691,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   // ===== 本地资源重写（S4）：md 内相对图片/链接 → 解析为当前文件夹内绝对路径 =====
   // Electron：当前文件来自文件夹扫描（有 absPath）时生效，结果始终限制在当前根目录内，
   //   相对图片改成 file:/// 绝对路径。
+  // 相对链接的点击不在这里处理，见 bindRelativeLinkClicks。
   // 网页端：没有磁盘路径，相对图片按打开文件夹时收的 blob 表解析；解析不到的留给
   //   破图占位处理（handleImageError），不让浏览器显示超大 alt 字。
   rewriteContentAssets(container: HTMLElement): void {
@@ -705,26 +706,14 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         img.dataset.localDone = '1';
         const src = img.getAttribute('src') || '';
         if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src)) return;
-        const abs = this.resolveAbs(baseDir, src);
+        // 路径里的空格、中文常写成 %20 这类编码，先解码再找文件
+        const decodedSrc = this.decodeRel(src);
+        // 以 / 开头的按打开的文件夹根目录算，和网页端的规则一致
+        const abs = decodedSrc.startsWith('/') ? this.resolveAbs(rootNorm, decodedSrc) : this.resolveAbs(baseDir, decodedSrc);
         if (!abs.startsWith(rootNorm + '/')) return;
         img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
       });
 
-      container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
-        if (a.dataset.localDone) return;
-        a.dataset.localDone = '1';
-        const href = a.getAttribute('href') || '';
-        if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href)) return;
-        const abs = this.resolveAbs(baseDir, href);
-        const target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
-        if (target) {
-          a.href = '#';
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            void this.openLocalFile(target);
-          });
-        }
-      });
       return;
     }
 
@@ -744,22 +733,11 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       // 解析不到：如果已经加载失败了，直接换占位；还在加载中的等 error 事件兜底
       if (img.complete && img.naturalWidth === 0) this.handleImageError(img);
     });
+  }
 
-    container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
-      if (a.dataset.localDone) return;
-      a.dataset.localDone = '1';
-      const href = a.getAttribute('href') || '';
-      if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href)) return;
-      const key = this.resolveAssetKey(baseDir, href);
-      const target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
-      if (target) {
-        a.href = '#';
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          void this.openLocalFile(target);
-        });
-      }
-    });
+  // 相对路径里的百分号编码解码；解不开就按原样
+  private decodeRel(rel: string): string {
+    try { return decodeURIComponent(rel); } catch (_) { return rel; }
   }
 
   // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）
@@ -771,7 +749,10 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       if (s === '..') { out.pop(); continue; }
       out.push(s);
     }
-    return out.join('/');
+    // baseDir 是绝对路径（以 / 开头）时，开头的空段不能丢，否则 /tmp/a 会变成 tmp/a，
+    // 和根目录、文件列表里的绝对路径都对不上，相对图片和相对链接就解析不到。
+    const joined = out.join('/');
+    return baseDir.startsWith('/') ? '/' + joined : joined;
   }
 
   // 相对路径 → blob 表里的键。以 / 开头的按文件夹根目录算（GitHub 文档常见写法），
@@ -818,6 +799,42 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const label = esc(name.length > 24 ? name.slice(0, 24) + '…' : name);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64"><rect width="220" height="64" rx="8" fill="#e5e7eb"/><text x="110" y="26" font-size="12" text-anchor="middle" fill="#6b7280">图片无法加载</text><text x="110" y="46" font-size="11" text-anchor="middle" fill="#9ca3af">${label}</text></svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  // 正文里的相对链接：用事件代理处理点击。Milkdown 渲染链接后会把那一段重新画一遍，
+  // 直接绑在 <a> 上的点击处理和标记都会跟着丢掉，绑在容器上的不会。
+  bindRelativeLinkClicks(): void {
+    const container = document.getElementById('content-source');
+    if (!container || (container as HTMLElement & { _mdRelLinkBound?: boolean })._mdRelLinkBound) return;
+    (container as HTMLElement & { _mdRelLinkBound?: boolean })._mdRelLinkBound = true;
+    container.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || !container.contains(a)) return;
+      const href = a.getAttribute('href') || '';
+      if (!href || /^(https?:|mailto:|tel:|file:|blob:|data:|\/\/|#)/i.test(href)) return;
+      const file = this.currentFile;
+      if (!file) return;
+      const clean = href.split('#')[0].split('?')[0];
+      if (!clean) return;
+      let decoded = clean;
+      try { decoded = decodeURIComponent(clean); } catch (_) { decoded = clean; }
+      let target: LocalFile | undefined;
+      if (file.absPath && this.rootPath) {
+        const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+        const abs = decoded.startsWith('/')
+          ? this.resolveAbs(this.rootPath.replace(/\\/g, '/'), decoded)
+          : this.resolveAbs(baseDir, decoded);
+        target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+      } else {
+        const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+        const key = this.resolveAssetKey(baseDir, decoded);
+        target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
+      }
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void this.openLocalFile(target);
+    }, true);
   }
 
   // 文件夹选择/拖拽时，把里面的图片文件收进 blob 表（键是 webkitRelativePath 全路径）。

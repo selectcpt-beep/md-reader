@@ -27,6 +27,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // UI 立即就绪
   ui.init();
 
+  // 正文里相对链接的点击（事件代理，见 file-manager.ts）
+  fileManager.bindRelativeLinkClicks();
+
   document.getElementById('content-source')!.innerHTML = `
     <div class="empty-state">
       <div class="empty-icon">${Icons.fileText({ size: 64 })}</div>
