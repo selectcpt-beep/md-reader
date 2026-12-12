@@ -6,3 +6,22 @@ declare const marked: any;
 declare const DOMPurify: any;
 declare const hljs: any;
 declare const jsyaml: any;
+
+declare const liveEditor: {
+  open: (file: unknown, bodyMarkdown: string, frontmatterRaw?: string) => Promise<boolean>;
+  destroy: () => Promise<void>;
+  save: () => Promise<boolean>;
+  isDirty: () => boolean;
+  canUse: () => boolean;
+  getSession: () => unknown;
+  canDiscardChanges: () => boolean;
+  discardUnsavedChanges: () => boolean;
+  revertToOriginal: () => Promise<boolean>;
+};
+declare const markdownParser: any;
+declare const toc: any;
+declare const ui: any;
+declare const toast: any;
+declare const storage: any;
+declare const Icons: any;
+declare const Utils: any;

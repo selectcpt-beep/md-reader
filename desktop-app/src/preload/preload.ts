@@ -6,6 +6,8 @@ const api: ElectronAPI = {
     pickFolder: () => ipcRenderer.invoke('fs:pickFolder'),
     readDir: (absPath: string) => ipcRenderer.invoke('fs:readDir', absPath),
     readFile: (absPath: string) => ipcRenderer.invoke('fs:readFile', absPath),
+    writeFile: (absPath: string, content: string) =>
+      ipcRenderer.invoke('fs:writeFile', absPath, content),
     watch: (absPath: string, recursive: boolean) =>
       ipcRenderer.invoke('fs:watch', absPath, recursive),
     unwatch: (watchId: number) => ipcRenderer.invoke('fs:unwatch', watchId),

@@ -8,61 +8,119 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="MD Reader">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: https: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>MD Reader</title>
 
   <!-- highlight.js 主题样式（本地，离线） -->
   <link rel="stylesheet" href="vendor/github.min.css">
+  <link rel="stylesheet" href="vendor/milkdown-editor.css">
 
-  <!-- 主样式 -->
+  <!-- 主样式放在 Milkdown 之后，才能盖住编辑器自带的 120px 左右内边距 -->
   <link rel="stylesheet" href="css/main.css">
 
   <style>
     :root {
       --bg-primary: #ffffff;
-      --bg-secondary: #f9fafb;
-      --bg-tertiary: #f3f4f6;
+      --bg-secondary: #f3f4f6;
+      --bg-tertiary: #e5e7eb;
       --text-primary: #111827;
       --text-secondary: #6b7280;
       --border-color: #e5e7eb;
       --accent-color: #3b82f6;
       --accent-hover: #2563eb;
+      /* 黑色毛玻璃（夜间）：模糊/饱和先按预览稿的数（窗口 36px、浮动面板 40px，
+         饱和 110%）——Figma 还是预览稿小麦还没定，不要先按 Figma 改；
+         窗口底 #0A0A0C @75%、侧栏 #0A0C10 @65%、浮动面板 #11141A @80%、
+         遮罩黑 @45%、正文 #F5F5F6、次要字 #9CA3AF、边框白 10%；阴影 0 8 24、黑 40% */
+      --stage-bg: #e8eaef;
+      --glass-panel-bg: rgba(255, 255, 255, 1);
+      --glass-panel-dense: rgba(255, 255, 255, 1);
+      --glass-popup-bg: rgba(255, 255, 255, 1);
+      --glass-border: rgba(15, 23, 42, 0.10);
+      --glass-border-strong: rgba(15, 23, 42, 0.14);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      --glass-text: #111827;
+      --glass-text-muted: #6b7280;
+      --glass-blur: 36px;
+      --glass-blur-strong: 40px;
+      --glass-saturate: 110%;
+      --glass-radius: 16px;
+      --glass-shadow: var(--glass-highlight), 0 8px 24px rgba(15, 23, 42, 0.10);
+      --glass-shadow-strong: var(--glass-highlight), 0 8px 24px rgba(15, 23, 42, 0.14);
+      --reader-bg: #ffffff;
+      --reader-surface: #f9fafb;
+      --reader-text: #111827;
+      --ui-gap: 12px;
+      --ui-pad: 14px;
     }
 
     .theme-dark {
-      --bg-primary: #111827;
-      --bg-secondary: #1f2937;
-      --bg-tertiary: #374151;
-      --text-primary: #f9fafb;
-      --text-secondary: #9ca3af;
-      --border-color: #4b5563;
+      --bg-primary: #0A0A0C;
+      --bg-secondary: #11141A;
+      --bg-tertiary: #171A20;
+      --text-primary: #F5F5F6;
+      --text-secondary: #9CA3AF;
+      --border-color: rgba(255, 255, 255, 0.10);
       --accent-color: #60a5fa;
       --accent-hover: #3b82f6;
+      --reader-bg: #0A0A0C;
+      --reader-surface: rgba(17, 20, 26, 0.80);
+      --reader-text: #F5F5F6;
+      --stage-bg: #0A0A0C;
+      --glass-panel-bg: rgba(16, 18, 24, 0.78);
+      --glass-panel-dense: rgba(10, 12, 16, 0.65);
+      --glass-popup-bg: rgba(22, 25, 34, 0.82);
+      --glass-border: rgba(255, 255, 255, 0.10);
+      --glass-border-strong: rgba(255, 255, 255, 0.10);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      --glass-text: #F5F5F6;
+      --glass-text-muted: #9CA3AF;
+      --glass-blur: 36px;
+      --glass-blur-strong: 40px;
+      --glass-saturate: 110%;
+      --glass-shadow: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, 0.40);
+      --glass-shadow-strong: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, 0.40);
     }
 
-    .theme-sepia {
-      --bg-primary: #f4ecd8;
-      --bg-secondary: #e8dcc0;
-      --bg-tertiary: #dccfa8;
-      --text-primary: #433422;
-      --text-secondary: #5a4a36;
-      --border-color: #a89770;
-      --accent-color: #a3752e;
-      --accent-hover: #8b6326;
+    /* 日间默认羊皮纸：暖底暖字（纸 #F7F1E3、字 #2B2620），长时间读不刺眼。
+       日间不用毛玻璃：面板是实色（见 main.css 里日间关掉 backdrop-filter 的规则）。 */
+    .theme-parchment {
+      --bg-primary: #F7F1E3;
+      --bg-secondary: #EFE7D2;
+      --bg-tertiary: #E4D8B8;
+      --text-primary: #2B2620;
+      --text-secondary: #6B5D4A;
+      --border-color: #D8CBAF;
+      --accent-color: #8B6326;
+      --accent-hover: #75521F;
+      --reader-bg: #F7F1E3;
+      --reader-surface: #EFE7D2;
+      --reader-text: #2B2620;
+      --stage-bg: #EDE4CC;
+      --glass-panel-bg: #F7F1E3;
+      --glass-panel-dense: #FBF7EC;
+      --glass-popup-bg: #FDFAF2;
+      --glass-border: rgba(43, 38, 32, 0.14);
+      --glass-border-strong: rgba(43, 38, 32, 0.18);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+      --glass-text: #2B2620;
+      --glass-text-muted: #6B5D4A;
+      --glass-shadow: var(--glass-highlight), 0 8px 24px rgba(43, 38, 32, 0.12);
+      --glass-shadow-strong: var(--glass-highlight), 0 8px 24px rgba(43, 38, 32, 0.16);
     }
   </style>
 
   <!-- 主题预应用：避免刷新时 light→dark 闪烁 -->
   <script src="js/theme-preapply.js"></script>
 </head>
-<body class="theme-light">
+<body>
 
   <div id="app" class="app-container">
 
     <!-- 左侧边栏 -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <h1 class="app-title"><span class="app-logo" data-icon="book-open"></span>MD Reader</h1>
+        <h1 class="app-title">MD Reader</h1>
         <button id="toggle-sidebar" class="icon-btn" aria-label="折叠侧栏" data-icon="panel-left"></button>
       </div>
 
@@ -80,6 +138,7 @@
             <button id="clear-files-btn" class="btn btn-danger hidden"><span data-icon="x"></span>清空</button>
           </div>
           <input type="file" id="file-input" accept=".md,.markdown,.txt" multiple hidden>
+          <input type="file" id="folder-input" webkitdirectory multiple hidden>
           <div id="file-tree" class="file-list"></div>
         </div>
 
@@ -101,22 +160,68 @@
 
       <header class="toolbar">
         <div class="toolbar-left">
-          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="菜单" data-icon="menu"></button>
-          <span id="current-filename" class="toolbar-hint">拖入 .md 文件 · 或点击左侧打开</span>
+          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="展开侧栏" title="展开侧栏" data-icon="menu"></button>
+          <span id="current-filename" class="toolbar-hint">点左侧「打开文件」开始阅读</span>
         </div>
         <div class="toolbar-right">
-          <div class="theme-toggle" role="group" aria-label="主题切换">
-            <button class="theme-btn" data-theme="light" aria-label="浅色" data-icon="sun"></button>
-            <button class="theme-btn" data-theme="dark" aria-label="深色" data-icon="moon"></button>
-            <button class="theme-btn" data-theme="sepia" aria-label="护眼" data-icon="scroll-text"></button>
-            <button class="theme-btn" data-theme="auto" aria-label="跟随系统" data-icon="monitor"></button>
+          <!-- 昼夜一键切换：太阳/月亮点一下换昼夜 -->
+          <button id="theme-toggle-btn" class="icon-btn theme-toggle-btn" type="button" aria-label="切换到日间" title="切换到日间">
+            <span class="theme-icon-sun" data-icon="sun"></span>
+            <span class="theme-icon-moon" data-icon="moon"></span>
+          </button>
+
+          <!-- 缩放：百分比 + 适应宽度/页面（窄屏时收进 ⋯ 菜单） -->
+          <div class="zoom-control">
+            <button class="zoom-step-btn" type="button" data-zoom-step="-1" aria-label="缩小" title="缩小 (Ctrl+-)">−</button>
+            <button id="zoom-label-btn" class="zoom-label-btn" type="button" aria-label="缩放" title="缩放">适应宽度</button>
+            <button class="zoom-step-btn" type="button" data-zoom-step="1" aria-label="放大" title="放大 (Ctrl++)">+</button>
+            <div id="zoom-menu" class="zoom-menu hidden">
+              <button type="button" data-zoom-percent="75">75%</button>
+              <button type="button" data-zoom-percent="100">100%</button>
+              <button type="button" data-zoom-percent="125">125%</button>
+              <button type="button" data-zoom-percent="150">150%</button>
+              <div class="zoom-menu-sep"></div>
+              <button type="button" data-zoom-mode="fit-width">适应宽度</button>
+              <button type="button" data-zoom-mode="fit-page">适应页面</button>
+            </div>
           </div>
 
-          <span class="toolbar-divider"></span>
+          <button id="save-file-btn" class="toolbar-save-btn" type="button" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
+          <button id="reading-toolbar-btn" class="toolbar-save-btn" type="button" aria-label="阅读样式" title="阅读样式">样式</button>
+          <button id="shortcuts-toolbar-btn" class="toolbar-save-btn toolbar-shortcuts-btn" type="button" aria-label="快捷键" title="快捷键 ?">键位</button>
 
-          <div class="reading-popover-wrap">
-            <button id="reading-btn" class="icon-btn" aria-label="阅读样式" title="阅读样式" data-icon="type"></button>
+          <div class="toolbar-more-wrap">
+            <button id="toolbar-more-btn" class="icon-btn" aria-label="更多" title="更多" aria-expanded="false">⋯</button>
+            <div id="toolbar-more-menu" class="toolbar-more-menu hidden">
+              <div class="toolbar-more-label">日间底色</div>
+              <div class="day-variant-row">
+                <button class="day-variant-btn" data-day-variant="parchment" aria-label="羊皮纸"><span class="swatch swatch-parchment"></span>羊皮纸</button>
+                <button class="day-variant-btn" data-day-variant="white" aria-label="纯白"><span class="swatch swatch-white"></span>纯白</button>
+              </div>
+              <button class="theme-btn toolbar-more-item" data-theme="auto" aria-label="跟随系统">跟随系统</button>
+              <div class="toolbar-more-sep"></div>
+              <div class="toolbar-more-label">缩放</div>
+              <div class="toolbar-more-zoom">
+                <button type="button" data-zoom-step="-1" aria-label="缩小">−</button>
+                <span class="zoom-menu-label">适应宽度</span>
+                <button type="button" data-zoom-step="1" aria-label="放大">+</button>
+              </div>
+              <button class="toolbar-more-item" type="button" data-zoom-mode="fit-width">适应宽度</button>
+              <button class="toolbar-more-item" type="button" data-zoom-mode="fit-page">适应页面</button>
+              <div class="toolbar-more-sep"></div>
+              <button id="shortcuts-btn" class="toolbar-more-item" aria-label="快捷键" title="快捷键 ?">快捷键</button>
+              <button id="reading-btn" class="toolbar-more-item" aria-label="阅读样式" title="阅读样式">阅读样式</button>
+              <button id="revert-file-btn" class="toolbar-more-item" aria-label="放弃更改" title="放弃未保存的更改，回到打开时的原文">放弃更改，回到原文</button>
+            </div>
             <div id="reading-popover" class="reading-popover hidden">
+              <div class="reading-row">
+                <span class="reading-label">日间底色</span>
+                <div class="seg reading-theme-seg">
+                  <button type="button" data-day-variant="parchment">羊皮纸</button>
+                  <button type="button" data-day-variant="white">纯白</button>
+                  <button type="button" class="theme-btn" data-theme="auto">跟随</button>
+                </div>
+              </div>
               <div class="reading-row">
                 <span class="reading-label">字号</span>
                 <div class="seg" data-seg="font-size">
@@ -144,20 +249,16 @@
             </div>
           </div>
 
-          <button id="shortcuts-btn" class="icon-btn" aria-label="快捷键" title="快捷键 ?" data-icon="keyboard"></button>
-
-          <span class="toolbar-divider"></span>
-
           <div class="search-box">
             <span class="search-icon" data-icon="search"></span>
-            <input type="text" id="search-input" placeholder="搜索文档…  Enter 跳转" class="search-input">
+            <input type="text" id="search-input" placeholder="搜索文档" title="Enter 跳到下一处" class="search-input">
             <span id="search-count" class="search-count hidden">0/0</span>
           </div>
         </div>
       </header>
 
       <!-- 标签页栏 -->
-      <div id="tab-bar" class="tab-bar hidden">
+      <div id="tab-bar" class="doc-tabs hidden">
         <div id="tab-list" class="tab-list" role="tablist"></div>
         <button id="new-tab-btn" class="tab-new-btn" aria-label="新建标签页" data-icon="plus" title="新建标签页 (Ctrl+T)"></button>
       </div>
@@ -173,6 +274,8 @@
 
       <footer class="status-bar">
         <div><span id="read-progress">0%</span> 已读</div>
+        <button type="button" id="mobile-save-btn" class="mobile-meta-btn mobile-save-btn">保存</button>
+        <button type="button" id="mobile-meta-btn" class="mobile-meta-btn">相关文件</button>
         <div><span id="word-count">0</span> 字</div>
       </footer>
 
@@ -181,7 +284,7 @@
     <!-- 右侧元数据面板 -->
     <aside id="meta-panel" class="meta-panel hidden">
       <div class="meta-header">
-        <h2 class="meta-title"><span data-icon="file-text"></span>元数据</h2>
+        <h2 class="meta-title">元数据</h2>
         <button id="toggle-meta" class="icon-btn" aria-label="收起元数据" data-icon="panel-right"></button>
       </div>
       <div id="meta-content" class="meta-content"></div>
@@ -239,8 +342,13 @@
             <div class="kbd-row"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd><span>命令面板</span></div>
             <div class="kbd-row"><kbd>s</kbd><span>切换侧栏</span></div>
             <div class="kbd-row"><kbd>m</kbd><span>切换元数据栏</span></div>
-            <div class="kbd-row"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd><span>浅色/深色/护眼主题</span></div>
+            <div class="kbd-row"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd><span>日间/夜间/换底色/跟随系统</span></div>
             <div class="kbd-row"><kbd>?</kbd><span>显示本面板</span></div>
+          </div>
+          <div class="kbd-section"><h3>缩放</h3>
+            <div class="kbd-row"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd><span>放大/缩小一档</span></div>
+            <div class="kbd-row"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>0</kbd><span>回到 100%</span></div>
+            <div class="kbd-row"><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+滚轮<span>放大/缩小</span></div>
           </div>
         </div>
       </div>
@@ -252,6 +360,7 @@
   <script src="vendor/purify.min.js"></script>
   <script src="vendor/js-yaml.min.js"></script>
   <script src="vendor/highlight.min.js"></script>
+  <script src="vendor/milkdown-editor.js"></script>
 
   <!-- 模块加载 -->
   <script src="js/utils/helpers.js"></script>
@@ -263,9 +372,12 @@
   <script src="js/modules/toc.js"></script>
   <script src="js/modules/glossary.js"></script>
   <script src="js/modules/skill-parser.js"></script>
+  <script src="js/modules/live-editor.js"></script>
+  <script src="js/modules/zoom.js"></script>
   <script src="js/modules/file-manager.js"></script>
   <script src="js/modules/command-palette.js"></script>
   <script src="js/modules/ui.js"></script>
+  <script src="js/browser-api.js"></script>
   <script src="js/app.js"></script>
 
 </body>

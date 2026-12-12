@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ipcMain, dialog, BrowserWindow } from 'electron';
 import { buildFileNode, isHidden, resolveSafePath, addAllowedRoot } from '../utils/path';
+import { decodeTextBytes } from '../utils/text-decode';
 
 interface WatcherEntry {
   watcher: fs.FSWatcher;
@@ -54,12 +55,31 @@ export function registerFsIpc(): void {
   // 读单个文件全文
   ipcMain.handle('fs:readFile', async (_, absPath: string): Promise<ReadFileResult> => {
     const safePath = resolveSafePath(absPath);
-    const [content, stat] = await Promise.all([
-      fs.promises.readFile(safePath, 'utf-8'),
+    const [bytes, stat] = await Promise.all([
+      fs.promises.readFile(safePath),
       fs.promises.stat(safePath),
     ]);
+    // UTF-8 解不开时按 GB18030/GBK 解码，避免中文乱码
+    const content = decodeTextBytes(bytes);
     return { content, size: stat.size, mtimeMs: stat.mtimeMs };
   });
+
+  // 写回 Markdown 正文（仅允许会话内已授权根目录）
+  ipcMain.handle(
+    'fs:writeFile',
+    async (_, absPath: string, content: string): Promise<{ size: number; mtimeMs: number }> => {
+      if (typeof content !== 'string') throw new Error('INVALID_CONTENT');
+      const safePath = resolveSafePath(absPath);
+      // 只允许写可预览的文本类文件，避免误写二进制
+      const lower = safePath.toLowerCase();
+      if (!(lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt'))) {
+        throw new Error('WRITE_TYPE_BLOCKED');
+      }
+      await fs.promises.writeFile(safePath, content, 'utf-8');
+      const stat = await fs.promises.stat(safePath);
+      return { size: stat.size, mtimeMs: stat.mtimeMs };
+    }
+  );
 
   // 启动目录监听（递归），返回 watchId
   ipcMain.handle(

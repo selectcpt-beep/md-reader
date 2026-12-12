@@ -7,6 +7,10 @@ interface LocalFile {
   absPath?: string;
   size: number;
   content?: string | null;
+  // 打开时的原文快照（文件选择/读盘时记下，编辑只改 content，永不动它）。
+  // “放弃更改，回到原文”和“重新打开覆盖已编辑副本”都靠它；没有它就没法把
+  // 改乱的正文变回去——浏览器里没有磁盘可重读，这是唯一的原文。
+  originalContent?: string | null;
   readProgress: number;
   lastModified?: number;
   lastOpened?: number;
@@ -16,6 +20,9 @@ class FileManager {
   files: LocalFile[] = [];
   currentFile: LocalFile | null = null;
   private rootPath: string | null = null;
+  // 网页端文件夹里图片文件的 blob 地址表：webkitRelativePath 全路径 → blob URL。
+  // 网页没有磁盘路径，md 里的相对图片只能靠它解析。
+  private assetBlobs = new Map<string, string>();
 
   private storageKey(file: LocalFile): string {
     return file.absPath || file.path;
@@ -23,6 +30,17 @@ class FileManager {
 
   // 原生对话框选择文件夹 → 递归扫描 → 生成文件树
   async pickAndLoadFolder(): Promise<void> {
+    // 浏览器（手机）没有桌面的选文件夹对话框，改用网页自己的文件夹选择
+    if (!window.api || !window.api.fs || window.api.browser) {
+      const input = document.getElementById('folder-input') as HTMLInputElement | null;
+      if (input) {
+        toast.info('请选择包含 .md 的文件夹');
+        input.click();
+      } else {
+        toast.error('这个浏览器不能选文件夹，请用「打开文件」');
+      }
+      return;
+    }
     try {
       const { canceled, folderPath } = await window.api.fs.pickFolder();
       if (canceled || !folderPath) return;
@@ -73,29 +91,51 @@ class FileManager {
     return a.startsWith(r + '/') ? a.slice(r.length + 1) : a;
   }
 
+  // 先按 UTF-8 严格解码；解不开时按 GB18030（兼容 GBK）再试。UTF-8 能解开就一定用 UTF-8。
+  private decodeText(buffer: ArrayBuffer): string {
+    let bytes = new Uint8Array(buffer);
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      bytes = bytes.subarray(3);
+    }
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      // 继续按 GB18030 试
+    }
+    try {
+      return new TextDecoder('gb18030', { fatal: true }).decode(bytes);
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
+
   // File 对象（拖拽 / 文件选择）→ FileReader 读取
   loadFile(file: File): Promise<LocalFile> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (e) => {
-        const content = String(e.target?.result ?? '');
+        const result = e.target?.result;
+        const content = result instanceof ArrayBuffer ? this.decodeText(result) : String(result ?? '');
         resolve({
           name: file.name,
           path: file.webkitRelativePath || file.name,
           size: file.size,
           lastModified: file.lastModified,
           content,
+          originalContent: content,
           readProgress: storage.getProgress(file.webkitRelativePath || file.name),
           lastOpened: 0,
         });
       };
       reader.onerror = () => reject(new Error('文件读取失败'));
-      reader.readAsText(file);
+      reader.readAsArrayBuffer(file);
     });
   }
 
   async loadFiles(files: FileList | File[]): Promise<LocalFile[]> {
     const loaded: LocalFile[] = [];
+    // 先把文件夹里的图片收进 blob 表，供 md 里的相对图片解析（网页端没有磁盘路径）
+    this.registerFolderAssets(files);
     for (const f of Array.from(files)) {
       if (f.name.endsWith('.md') || f.name.endsWith('.markdown') || f.name.endsWith('.txt')) {
         try {
@@ -175,7 +215,7 @@ class FileManager {
           : `<button class="file-remove" data-remove="${node.index}" title="从列表移除" aria-label="从列表移除">${Icons.x({ size: 14 })}</button>`;
         return `<div class="file-row${active}${isRecent ? ' is-recent' : ''}" style="padding-left:${depth * 14 + 6}px">
           <button class="file-item${active}" data-index="${node.index}">
-            ${Icons.fileText()}<span class="truncate">${Utils.escapeHtml(node.name)}${isRecent ? ' <span class="recent-badge">🕒</span>' : ''}</span>
+            ${Icons.fileText()}<span class="truncate">${Utils.escapeHtml(node.name)}</span>
           </button>
           ${removeBtn}
         </div>`;
@@ -183,6 +223,14 @@ class FileManager {
       const open = expanded[node.path] !== false;
       const chevron = open ? Icons.chevronDown() : Icons.chevronRight();
       const childHtml = open ? (node.children || []).map((c) => renderNode(c, depth + 1)).join('') : '';
+      const isRecentGroup = node.path === '__recent__';
+      if (isRecentGroup) {
+        // 最近打开的子项不再额外缩进，避免左缘被裁、看起来像错位
+        return `<div class="dir-node recent-group" data-dir-path="${Utils.escapeHtml(node.path)}">
+        <div class="recent-group-label">${Utils.escapeHtml(node.name)}</div>
+        <div class="dir-children">${(node.children || []).map((c) => renderNode(c, 0)).join('')}</div>
+      </div>`;
+      }
       return `<div class="dir-node" data-dir-path="${Utils.escapeHtml(node.path)}">
         <button class="dir-item" data-dir="${Utils.escapeHtml(node.path)}" style="padding-left:${depth * 14 + 6}px">
           <span class="dir-chevron">${chevron}</span>
@@ -244,7 +292,11 @@ class FileManager {
     this.rootPath = null;
     document.body.classList.remove('has-file');
     document.body.classList.add('is-empty');
+    if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+      void liveEditor.destroy();
+    }
     storage.set('last_workspace', null);
+    storage.clearSession();
     this.renderFileTree();
   }
 
@@ -307,23 +359,33 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const recentFiles = [...files]
       .filter((f) => f.lastOpened && f.lastOpened > 0)
       .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0))
-      .slice(0, 15);
+      .slice(0, 8);
+
+    const recentKeys = new Set(recentFiles.map((f) => this.storageKey(f)));
+
+    // 同名文件在列表上带相对路径，避免「最近打开」里分不清
+    const nameCount: Record<string, number> = {};
+    files.forEach((f) => { nameCount[f.name] = (nameCount[f.name] || 0) + 1; });
 
     if (recentFiles.length) {
-      const recentDir = { type: 'dir', name: '🕒 最近打开', path: '__recent__', children: [] as any[] };
-      recentFiles.forEach((f, i) => {
-        recentDir.children.push({ type: 'file', name: f.name, path: f.path, index: files.indexOf(f), isRecent: true });
+      const recentDir = { type: 'dir', name: '最近打开', path: '__recent__', children: [] as any[] };
+      recentFiles.forEach((f) => {
+        const label = nameCount[f.name] > 1 && f.path !== f.name ? `${f.name} · ${f.path}` : f.name;
+        recentDir.children.push({ type: 'file', name: label, path: f.path, index: files.indexOf(f), isRecent: true });
       });
       root.children.unshift(recentDir);
     }
 
     files.forEach((f, index) => {
+      // 已在「最近打开」里的，下面不再重复一条，避免同一文件出现两次
+      if (recentKeys.has(this.storageKey(f))) return;
       const parts = f.path.split('/').filter(Boolean);
       let node = root;
       parts.forEach((part, i) => {
         const isLast = i === parts.length - 1;
         if (isLast) {
-          node.children.push({ type: 'file', name: part, path: f.path, index });
+          const label = nameCount[f.name] > 1 && f.path !== f.name ? `${part} · ${f.path}` : part;
+          node.children.push({ type: 'file', name: label, path: f.path, index });
           return;
         }
         const dirPath = parts.slice(0, i + 1).join('/');
@@ -358,16 +420,47 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const file = this.files[index];
     if (!file) return;
 
+    // 重新打开当前这份文件、且有未保存的更改：先问一句。点了“确定”就放弃更改、
+    // 回到打开时的原文（destroy 时不会再把改动悄悄存回去）；点了“取消”就停住。
+    // 切到别的文件不走这里（切走时 destroy 会先悄悄保存，不丢改动）。
+    if (
+      this.currentFile &&
+      this.storageKey(this.currentFile) === this.storageKey(file) &&
+      typeof liveEditor !== 'undefined' &&
+      typeof liveEditor.canDiscardChanges === 'function' &&
+      liveEditor.canDiscardChanges()
+    ) {
+      const ok = confirm('这份文件有未保存的更改。重新打开会放弃更改、回到打开时的原文，继续吗？');
+      if (!ok) return;
+      if (typeof liveEditor.discardUnsavedChanges === 'function') {
+        liveEditor.discardUnsavedChanges();
+      }
+    }
+
+    // 切文件前先记下上一篇滚动位置，避免新文档落到文末空白
+    if (typeof ui !== 'undefined' && typeof ui.captureTabScroll === 'function') {
+      ui.captureTabScroll();
+    }
+    // 从这里到新文件位置恢复完之前，阅读区换成新正文时可能先跳到别处（例如上次光标在文末，
+    // 挂载时被带到文末）并触发滚动事件。这时记下的是还没恢复的位置，会把这个标签存好的位置盖掉，
+    // 切回来就停在文末。这段时间不记。
+    if (typeof ui !== 'undefined') ui._suspendTabScrollCapture = true;
+
     // 文件夹文件：按需经 IPC 读取
     if (file.content == null) {
-      if (!file.absPath) return;
+      if (!file.absPath) {
+        if (typeof ui !== 'undefined') ui._suspendTabScrollCapture = false;
+        return;
+      }
       try {
         const { content, size } = await window.api.fs.readFile(file.absPath);
         file.content = content;
+        if (file.originalContent == null) file.originalContent = content;
         file.size = size;
       } catch (e) {
         console.error('[FileManager] 读取文件失败', e);
         toast.error('读取文件失败：' + (e as Error).message);
+        if (typeof ui !== 'undefined') ui._suspendTabScrollCapture = false;
         return;
       }
     }
@@ -377,41 +470,70 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     document.body.classList.remove('is-empty');
     document.body.classList.add('has-file');
     if (typeof ui !== 'undefined' && ui.tabs) ui.tabs.addOrActivateTab(file);
-    const content = markdownParser.removeFrontmatter(file.content || '');
+
+    const raw = file.content || '';
+    const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?/);
+    const frontmatterRaw = fmMatch ? fmMatch[0] : '';
+    const content = markdownParser.removeFrontmatter(raw);
     const headings = markdownParser.extractHeadings(content);
     const wordCount = markdownParser.countWords(content);
 
-    // 大文件分块渲染
+    // 优先 Milkdown 边打边渲染；超大文件仍走只读分块，避免编辑器卡死
     const LARGE = 200 * 1024;
-    if (content.length > LARGE && typeof ui.renderContentLarge === 'function') {
-      ui.renderContentLarge(content);
-    } else {
-      const html = markdownParser.parse(content);
-      ui.renderContent(html);
-    }
-    ui.updateFilename(file.name);
-    ui.updateWordCount(wordCount);
-    ui.renderMetadata(file.content || '', file);
-    toc.render(headings);
-
-    // 注入标题 ID
-    const contentSource = document.getElementById('content-source');
-    contentSource?.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
-      if (headings[i]) el.id = headings[i].id;
-    });
-
-    // 阅读位置精确恢复
-    requestAnimationFrame(() => {
+    let usedLiveEditor = false;
+    if (
+      content.length <= LARGE &&
+      typeof liveEditor !== 'undefined' &&
+      liveEditor.canUse &&
+      liveEditor.canUse()
+    ) {
       try {
-        ui.restorePosition(file);
-      } catch (err) {
+        usedLiveEditor = await liveEditor.open(file, content, frontmatterRaw);
+      } catch (e) {
+        console.warn('[FileManager] Milkdown 挂载失败，回退只读', e);
+        usedLiveEditor = false;
+      }
+    }
+
+    if (!usedLiveEditor) {
+      if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+        try { await liveEditor.destroy(); } catch (_) { /* ignore */ }
+      }
+      if (content.length > LARGE && typeof ui.renderContentLarge === 'function') {
+        ui.renderContentLarge(content);
+      } else {
+        const html = markdownParser.parse(content);
+        ui.renderContent(html);
+      }
+      // 注入标题 ID（只读渲染）
+      const contentSource = document.getElementById('content-source');
+      contentSource?.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
+        if (headings[i]) el.id = headings[i].id;
+      });
+      toc.render(headings);
+    }
+
+    // 编辑态 / 只读态都恢复滚动；新开文档不要继承上一篇的文末位置
+    requestAnimationFrame(() => {
+      try { ui.restorePosition(file); } catch (err) {
         console.warn('[restorePosition] 失败', err);
+      } finally {
+        if (typeof ui !== 'undefined' && (!this.currentFile || this.storageKey(this.currentFile) === this.storageKey(file))) {
+          ui._suspendTabScrollCapture = false;
+        }
       }
     });
 
+    ui.updateFilename(file.name);
+    ui.updateWordCount(wordCount);
+    ui.renderMetadata(file.content || '', file);
+
+    // 写入历史时带上当前进度
+    file.readProgress = storage.getProgress(this.storageKey(file)) || file.readProgress || 0;
     storage.addToHistory(file);
     this.renderHistory();
     this.renderFileTree();
+    this.schedulePersistSession();
 
     return file;
   }
@@ -435,10 +557,12 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         const d = new Date(item.lastRead);
         const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
         const cached = item.content ? '' : '<span class="history-tag" title="未缓存内容，点击需重新打开文件">未缓存</span>';
+        const prog = storage.getProgress(item.path) || item.readProgress || 0;
+        const pathHint = item.relPath && item.relPath !== item.name ? ` · ${Utils.escapeHtml(item.relPath)}` : '';
         return `<button class="history-item" data-path="${Utils.escapeHtml(item.path)}" ${item.content ? '' : 'data-no-cache="1"'}>
         <div class="history-item-main">
-          <div class="truncate">${Icons.fileText()} ${Utils.escapeHtml(item.name)}</div>
-          <div class="item-meta">${dateStr} · ${item.readProgress || 0}% ${cached}</div>
+          <div class="truncate">${Icons.fileText()} ${Utils.escapeHtml(item.name)}${pathHint}</div>
+          <div class="item-meta">${dateStr} · ${prog}% ${cached}</div>
         </div>
         <span class="history-remove" data-remove="${Utils.escapeHtml(item.path)}" title="删除" aria-label="删除">${Icons.x({ size: 14 })}</span>
       </button>`;
@@ -509,6 +633,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       absPath: item.absPath,
       size: item.size || item.content.length,
       content: item.content,
+      originalContent: item.originalContent ?? item.content,
       readProgress: item.readProgress || 0,
       lastOpened: 0,
     };
@@ -552,6 +677,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         absPath,
         size,
         content,
+        originalContent: content,
         readProgress: storage.getProgress(absPath),
         lastOpened: 0,
       };
@@ -563,38 +689,55 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   }
 
   // ===== 本地资源重写（S4）：md 内相对图片/链接 → 解析为当前文件夹内绝对路径 =====
-  // 仅当 currentFile 来自文件夹扫描（有 absPath）时生效；结果始终限制在当前根目录内。
+  // Electron：当前文件来自文件夹扫描（有 absPath）时生效，结果始终限制在当前根目录内，
+  //   相对图片改成 file:/// 绝对路径。
+  // 相对链接的点击不在这里处理，见 bindRelativeLinkClicks。
+  // 网页端：没有磁盘路径，相对图片按打开文件夹时收的 blob 表解析；解析不到的留给
+  //   破图占位处理（handleImageError），不让浏览器显示超大 alt 字。
   rewriteContentAssets(container: HTMLElement): void {
     const file = this.currentFile;
-    if (!file?.absPath || !this.rootPath) return;
-    const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-    const rootNorm = this.rootPath.replace(/\\/g, '/');
+    if (!file) return;
+    if (file.absPath && this.rootPath) {
+      const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+      const rootNorm = this.rootPath.replace(/\\/g, '/');
 
+      container.querySelectorAll('img').forEach((img) => {
+        if (img.dataset.localDone) return;
+        img.dataset.localDone = '1';
+        const src = img.getAttribute('src') || '';
+        if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src)) return;
+        // 路径里的空格、中文常写成 %20 这类编码，先解码再找文件
+        const decodedSrc = this.decodeRel(src);
+        // 以 / 开头的按打开的文件夹根目录算，和网页端的规则一致
+        const abs = decodedSrc.startsWith('/') ? this.resolveAbs(rootNorm, decodedSrc) : this.resolveAbs(baseDir, decodedSrc);
+        if (!abs.startsWith(rootNorm + '/')) return;
+        img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+      });
+
+      return;
+    }
+
+    // ---- 网页端：按 blob 表解析相对图片 ----
+    const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
     container.querySelectorAll('img').forEach((img) => {
       if (img.dataset.localDone) return;
-      img.dataset.localDone = '1';
       const src = img.getAttribute('src') || '';
-      if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src)) return;
-      const abs = this.resolveAbs(baseDir, src);
-      if (!abs.startsWith(rootNorm + '/')) return;
-      img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
-    });
-
-    container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
-      if (a.dataset.localDone) return;
-      a.dataset.localDone = '1';
-      const href = a.getAttribute('href') || '';
-      if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href)) return;
-      const abs = this.resolveAbs(baseDir, href);
-      const target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
-      if (target) {
-        a.href = '#';
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          void this.openLocalFile(target);
-        });
+      if (!src || /^(https?:|data:|blob:|file:|\/\/|#)/i.test(src)) return;
+      const resolved = this.resolveImageSrc(src);
+      if (resolved) {
+        img.dataset.localDone = '1';
+        img.src = resolved;
+        img.dataset.assetResolved = '1';
+        return;
       }
+      // 解析不到：如果已经加载失败了，直接换占位；还在加载中的等 error 事件兜底
+      if (img.complete && img.naturalWidth === 0) this.handleImageError(img);
     });
+  }
+
+  // 相对路径里的百分号编码解码；解不开就按原样
+  private decodeRel(rel: string): string {
+    try { return decodeURIComponent(rel); } catch (_) { return rel; }
   }
 
   // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）
@@ -606,7 +749,252 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       if (s === '..') { out.pop(); continue; }
       out.push(s);
     }
-    return out.join('/');
+    // baseDir 是绝对路径（以 / 开头）时，开头的空段不能丢，否则 /tmp/a 会变成 tmp/a，
+    // 和根目录、文件列表里的绝对路径都对不上，相对图片和相对链接就解析不到。
+    const joined = out.join('/');
+    return baseDir.startsWith('/') ? '/' + joined : joined;
+  }
+
+  // 相对路径 → blob 表里的键。以 / 开头的按文件夹根目录算（GitHub 文档常见写法），
+  // 其余按当前 md 所在目录算。键就是 webkitRelativePath 全路径（含首段文件夹名）。
+  private resolveAssetKey(baseDir: string, rel: string): string {
+    if (rel.startsWith('/')) {
+      const root = baseDir.split('/')[0] || '';
+      return this.resolveAbs(root, rel);
+    }
+    return this.resolveAbs(baseDir, rel);
+  }
+
+  // 当前打开文件的相对图片 → blob 地址（解析不到返回 null）
+  resolveImageSrc(src: string): string | null {
+    if (!src || /^(https?:|data:|blob:|file:|\/\/|#)/i.test(src)) return null;
+    const file = this.currentFile;
+    if (!file) return null;
+    const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+    const key = this.resolveAssetKey(baseDir, src);
+    return this.assetBlobs.get(key) || null;
+  }
+
+  // 图片加载失败时的兜底：先按 blob 表再解析一次（编辑器重渲染可能把 src 打回相对路径），
+  // 实在没有就换成小占位图，不让浏览器显示超大 alt 字。
+  handleImageError(img: HTMLImageElement): void {
+    if ((img as any).dataset.brokenDone) return;
+    const src = img.getAttribute('src') || '';
+    const resolved = this.resolveImageSrc(src);
+    if (resolved && img.src !== resolved) {
+      img.src = resolved;
+      return;
+    }
+    (img as any).dataset.brokenDone = '1';
+    const name = src.split('/').pop() || '图片';
+    img.alt = name.length > 40 ? name.slice(0, 40) + '…' : name;
+    img.title = '图片无法加载：' + src;
+    img.src = this.brokenImagePlaceholder(name);
+    img.classList.add('img-broken');
+  }
+
+  // 破图小占位：220x64 灰色盒子（“图片无法加载” + 文件名）
+  brokenImagePlaceholder(name: string): string {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const label = esc(name.length > 24 ? name.slice(0, 24) + '…' : name);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64"><rect width="220" height="64" rx="8" fill="#e5e7eb"/><text x="110" y="26" font-size="12" text-anchor="middle" fill="#6b7280">图片无法加载</text><text x="110" y="46" font-size="11" text-anchor="middle" fill="#9ca3af">${label}</text></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  // 正文里的相对链接：用事件代理处理点击。Milkdown 渲染链接后会把那一段重新画一遍，
+  // 直接绑在 <a> 上的点击处理和标记都会跟着丢掉，绑在容器上的不会。
+  bindRelativeLinkClicks(): void {
+    const container = document.getElementById('content-source');
+    if (!container || (container as HTMLElement & { _mdRelLinkBound?: boolean })._mdRelLinkBound) return;
+    (container as HTMLElement & { _mdRelLinkBound?: boolean })._mdRelLinkBound = true;
+    container.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || !container.contains(a)) return;
+      const href = a.getAttribute('href') || '';
+      if (!href || /^(https?:|mailto:|tel:|file:|blob:|data:|\/\/|#)/i.test(href)) return;
+      const file = this.currentFile;
+      if (!file) return;
+      const clean = href.split('#')[0].split('?')[0];
+      if (!clean) return;
+      let decoded = clean;
+      try { decoded = decodeURIComponent(clean); } catch (_) { decoded = clean; }
+      let target: LocalFile | undefined;
+      if (file.absPath && this.rootPath) {
+        const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+        const abs = decoded.startsWith('/')
+          ? this.resolveAbs(this.rootPath.replace(/\\/g, '/'), decoded)
+          : this.resolveAbs(baseDir, decoded);
+        target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+      } else {
+        const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+        const key = this.resolveAssetKey(baseDir, decoded);
+        target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
+      }
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void this.openLocalFile(target);
+    }, true);
+  }
+
+  // 文件夹选择/拖拽时，把里面的图片文件收进 blob 表（键是 webkitRelativePath 全路径）。
+  // 只收图片；md/txt 照常走 loadFile。单个文件上传时没有图片，不影响。
+  private registerFolderAssets(files: FileList | File[]): void {
+    const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.ico', '.avif'];
+    for (const f of Array.from(files)) {
+      const name = (f.name || '').toLowerCase();
+      if (!IMAGE_EXTS.some((ext) => name.endsWith(ext))) continue;
+      const key = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+      if (!key || this.assetBlobs.has(key)) continue;
+      try {
+        this.assetBlobs.set(key, URL.createObjectURL(f));
+      } catch (_) { /* 忽略 */ }
+    }
+  }
+
+  // ---- 刷新恢复：把打开的文件正文、标签、当前文件、进度存进本地 ----
+  schedulePersistSession(): void {
+    storage.scheduleSaveSession(() => this.buildOpenSession(), 450);
+  }
+
+  buildOpenSession(): any {
+    const pane = document.getElementById('reader-source') as HTMLElement | null;
+    const scrollTop = pane ? pane.scrollTop : 0;
+    const tabsSrc = (typeof ui !== 'undefined' && ui.tabs && Array.isArray(ui.tabs.tabs))
+      ? ui.tabs.tabs.filter((t: any) => t && t.file).map((t: any) => t.file as LocalFile)
+      : (this.currentFile ? [this.currentFile] : []);
+
+    const pack = (f: LocalFile) => {
+      const key = this.storageKey(f);
+      return {
+        key,
+        name: f.name,
+        path: f.path,
+        absPath: f.absPath || null,
+        size: f.size || (f.content ? f.content.length : 0),
+        content: f.content ?? null,
+        // 原文快照一起存：刷新后“放弃更改”还能回到原文；老会话没有这项时
+        // toLocal 会用 content 兜底（可能是改过的，见 toLocal 注释）
+        originalContent: f.originalContent ?? null,
+        readProgress: storage.getProgress(key) || f.readProgress || 0,
+        lastOpened: f.lastOpened || 0,
+        scrollTop: (this.currentFile && this.storageKey(this.currentFile) === key) ? scrollTop : (ui?._tabScroll?.[key] || 0),
+        anchor: (this.currentFile && this.storageKey(this.currentFile) === key)
+          ? ((typeof ui !== 'undefined' && ui.captureAnchor && pane ? ui.captureAnchor(pane) : null) || ui?._tabAnchor?.[key] || null)
+          : (ui?._tabAnchor?.[key] || null),
+      };
+    };
+
+    // files：工作区列表；没有正文的（文件夹扫描占位）保留元数据
+    const files = this.files.map(pack);
+    const tabs = tabsSrc.map(pack);
+    const activeKey = this.currentFile ? this.storageKey(this.currentFile) : null;
+
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      activeKey,
+      rootPath: this.rootPath,
+      files,
+      tabs,
+    };
+  }
+
+  async restoreOpenSession(): Promise<void> {
+    this._restoringSession = true;
+    try {
+      await this.restoreOpenSessionInner();
+    } finally {
+      // 各文件的位置恢复排在 rAF 里，稍后再放开记录
+      setTimeout(() => { this._restoringSession = false; }, 800);
+    }
+  }
+
+  _restoringSession = false;
+
+  async restoreOpenSessionInner(): Promise<void> {
+    const session = storage.getSession();
+    if (!session || !session.version) return;
+    const tabItems = Array.isArray(session.tabs) ? session.tabs : [];
+    const fileItems = Array.isArray(session.files) ? session.files : [];
+    if (!tabItems.length && !fileItems.length) return;
+
+    const toLocal = (item: any): LocalFile => ({
+      name: item.name,
+      path: item.path || item.name,
+      absPath: item.absPath || undefined,
+      size: item.size || (item.content ? item.content.length : 0),
+      content: item.content ?? null,
+      // 老会话里没有 originalContent 时用 content 兜底：刷新前没改过就是原文，
+      // 改过的话兜底的是改过的版本（“放弃更改”在这种会话里回不到真正的原文，
+      // 但新会话一律有快照，不会再有这个问题）
+      originalContent: item.originalContent ?? item.content ?? null,
+      readProgress: item.readProgress || storage.getProgress(item.absPath || item.path || item.key) || 0,
+      lastOpened: item.lastOpened || Date.now(),
+    });
+
+    // 先恢复工作区列表
+    const restoredFiles = (fileItems.length ? fileItems : tabItems).map(toLocal);
+    this.files = restoredFiles;
+    this.rootPath = session.rootPath || null;
+
+    // 预填标签滚动
+    if (typeof ui !== 'undefined') {
+      if (!ui._tabScroll) ui._tabScroll = Object.create(null);
+      [...tabItems, ...fileItems].forEach((item: any) => {
+        const key = item.key || item.absPath || item.path;
+        if (key && typeof item.scrollTop === 'number') ui._tabScroll[key] = item.scrollTop;
+        if (key && item.anchor && typeof item.anchor.i === 'number') {
+          if (!ui._tabAnchor) ui._tabAnchor = Object.create(null);
+          ui._tabAnchor[key] = item.anchor;
+        }
+      });
+    }
+
+    this.renderFileTree();
+    this.renderHistory();
+
+    // 恢复标签：按 tabs 顺序打开；没有正文的跳过并提示
+    const openList = tabItems.length ? tabItems : fileItems.filter((t: any) => (t.key || t.path) === session.activeKey);
+    let opened = 0;
+    let skipped = 0;
+    for (const item of openList) {
+      if (item.content == null && !item.absPath) {
+        skipped += 1;
+        continue;
+      }
+      const file = toLocal(item);
+      // 有 absPath 但没正文时，尝试读盘
+      if (file.content == null && file.absPath && window.api && window.api.fs && !window.api.browser) {
+        try {
+          const { content, size } = await window.api.fs.readFile(file.absPath);
+          file.content = content;
+          file.size = size;
+        } catch (e) {
+          skipped += 1;
+          continue;
+        }
+      }
+      if (file.content == null) {
+        skipped += 1;
+        continue;
+      }
+      await this.openLocalFile(file);
+      opened += 1;
+    }
+
+    // 激活原先那一个
+    if (session.activeKey && typeof ui !== 'undefined' && ui.tabs) {
+      const idx = ui.tabs.tabs.findIndex((t: any) => t.file && this.storageKey(t.file) === session.activeKey);
+      if (idx >= 0 && idx !== ui.tabs.activeTab) ui.tabs.activateTab(idx);
+    }
+
+    if (opened > 0) {
+      document.body.classList.remove('is-empty');
+      toast.info(skipped ? `已恢复 ${opened} 个标签（${skipped} 个因未缓存正文跳过）` : `已恢复上次打开的 ${opened} 个标签`);
+    } else if (skipped > 0) {
+      toast.warn('上次打开的文件正文未缓存，请重新选择文件');
+    }
   }
 }
 

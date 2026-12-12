@@ -115,50 +115,70 @@ class TabManager {
     const tab = { file: null, isEmpty: true, element: null };
     this.tabs.push(tab);
     this.activateTab(this.tabs.length - 1);
-    this.showBar();
+    this.render();
   }
 
   addOrActivateTab(file) {
-    // 查找是否已打开
+    // 只同步标签条。不要在这里再去打开文件：打开文件的流程自己会调用这里，
+    // 再调 activateTab 会把文件对象当成序号，点标签就切不过去，还会互相调用。
     const existing = this.tabs.findIndex(t => t.file && fileManager.storageKey(t.file) === fileManager.storageKey(file));
     if (existing >= 0) {
-      this.activateTab(existing);
-      return;
+      // 标签已存在：把文件对象换成新传进来的这份（重选同一文件时是新读的原文，
+      // 不换的话标签还指着旧对象，点标签会把改过的版本又翻出来，盖不掉）
+      this.tabs[existing].file = file;
+      this.activeTab = existing;
+    } else {
+      const tab = { file, element: null };
+      this.tabs.push(tab);
+      this.activeTab = this.tabs.length - 1;
     }
-    const tab = { file, element: null };
-    this.tabs.push(tab);
-    this.activateTab(this.tabs.length - 1);
-    this.showBar();
+    this.render();
   }
 
   activateTab(idx) {
     if (idx < 0 || idx >= this.tabs.length) return;
+    // 切走前记住当前阅读位置，回来时恢复
+    this.ui.captureTabScroll();
     this.activeTab = idx;
-    this.tabs.forEach((t, i) => {
-      t.element?.classList.toggle('active', i === idx);
-    });
     const tab = this.tabs[idx];
     if (tab.isEmpty) {
       this.ui.showEmptyState();
-    } else {
-      fileManager.openFile(tab.file);
+      this.render();
+      return;
     }
+    // 标签里存的是文件对象。openFile 要的是列表序号，所以走 openLocalFile。
+    void fileManager.openLocalFile(tab.file);
+    // 切标签后清掉上一个文档的搜索命中，避免还显示「Chrome 3/13」
+    this.ui.clearSearchUI();
   }
 
   closeTab(idx) {
     if (idx < 0 || idx >= this.tabs.length) return;
     const wasActive = idx === this.activeTab;
     this.tabs.splice(idx, 1);
+    // 关掉当前标签左边的项时，activeTab 要跟着左移，否则下标悬空，
+    // 最后一项被当成「非当前」关掉时不会进空态，正文还留在屏幕上。
+    if (!wasActive && idx < this.activeTab) {
+      this.activeTab -= 1;
+    }
+    if (this.tabs.length === 0) {
+      this.activeTab = -1;
+      this.hideBar();
+      this.ui.showEmptyState();
+      this.render();
+      return;
+    }
     if (wasActive) {
       const newIdx = Math.min(idx, this.tabs.length - 1);
-      if (newIdx >= 0) this.activateTab(newIdx);
-      else { this.hideBar(); this.ui.showEmptyState(); }
+      this.activateTab(newIdx);
     }
     this.render();
   }
 
-  showBar() { this.bar?.classList.remove('hidden'); }
-  hideBar() { if (this.tabs.length === 0) this.bar?.classList.add('hidden'); }
+  // 只开了一个文件时不显示文件标签条：顶栏左边已经是文件名，对齐预览稿的单行顶栏。
+  // 打开两个及以上标签时才出现，多标签切换功能保留。
+  showBar() { this.bar?.classList.toggle('hidden', this.tabs.length <= 1); }
+  hideBar() { if (this.tabs.length <= 1) this.bar?.classList.add('hidden'); }
 
   activateNext(backward = false) {
     if (this.tabs.length <= 1) return;
@@ -172,7 +192,7 @@ class TabManager {
     this.list.innerHTML = this.tabs.map((t, i) => `
       <button class="tab-item${i === this.activeTab ? ' active' : ''}" data-index="${i}" draggable="true" role="tab" aria-selected="${i === this.activeTab}">
         <span class="tab-title">${Utils.escapeHtml(t.file?.name || '新建标签页')}</span>
-        <button class="tab-close" data-close="${i}" aria-label="关闭" title="关闭">${Icons.x({ size: 12 })}</button>
+        <span class="tab-close" data-close="${i}" role="button" aria-label="关闭" title="关闭">${Icons.x({ size: 12 })}</span>
       </button>
     `).join('');
     this.list.querySelectorAll('.tab-item').forEach(btn => {
@@ -185,6 +205,12 @@ class TabManager {
         this.closeTab(Number(e.target.closest('.tab-close').dataset.close));
       });
     });
+    this.showBar();
+    // 当前标签被挤出可视区时滚回来
+    const active = this.list.querySelector('.tab-item.active');
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
   }
 }
 
@@ -192,6 +218,15 @@ class UI {
   constructor() {
     this.config = storage.getConfig();
     if (!this.config.reading) this.config.reading = { ...READING_DEFAULTS };
+    // 主题迁移：老配置里 'sepia'（护眼）就是现在的羊皮纸；老 'light' 是纯白，
+    // 原样保留，不重置用户已有的选择。新用户日间默认羊皮纸。
+    if (this.config.theme === 'sepia') {
+      this.config.theme = 'light';
+      this.config.dayVariant = 'parchment';
+    }
+    if (this.config.dayVariant !== 'parchment' && this.config.dayVariant !== 'white') {
+      this.config.dayVariant = this.config.theme === 'light' ? 'white' : 'parchment';
+    }
     this._dragDepth = 0;
     this._mqDark = window.matchMedia('(prefers-color-scheme: dark)');
   }
@@ -199,15 +234,25 @@ class UI {
   init() {
     if (typeof Icons !== 'undefined') Icons.hydrate(document);
     this.applyTheme(this.config.theme);
+    this.zoom = (typeof ZoomController !== 'undefined') ? new ZoomController(this) : null;
     this.applyReading(this.config.reading);
+    this.zoom?.apply();
+    this.zoom?.bind();
     this.tabs = new TabManager(this);
+    this._tabScroll = Object.create(null);
     this.setupEventListeners();
     this.setupDropZone();
+    this.updateEmptyHint();
 
     // auto 主题：跟随系统变化
     this._mqDark.addEventListener('change', () => {
       if (this.config.theme === 'auto') this.applyTheme('auto');
     });
+
+    // 刷新后恢复上次打开的标签与正文（浏览器尤其需要）
+    if (typeof fileManager !== 'undefined' && typeof fileManager.restoreOpenSession === 'function') {
+      void fileManager.restoreOpenSession();
+    }
   }
 
   setupEventListeners() {
@@ -216,6 +261,16 @@ class UI {
       btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
     });
 
+    // 破图占位：相对图片解析不到时，不让浏览器显示超大 alt 字。
+    // error 事件不冒泡，用捕获阶段在内容区统一接住。
+    document.getElementById('content-source')?.addEventListener('error', (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG') return;
+      if (typeof fileManager !== 'undefined' && typeof fileManager.handleImageError === 'function') {
+        fileManager.handleImageError(img);
+      }
+    }, true);
+
     // 文件打开
     document.getElementById('open-file-btn').addEventListener('click', () => document.getElementById('file-input').click());
     document.getElementById('open-folder-btn').addEventListener('click', () => { void fileManager.pickAndLoadFolder(); });
@@ -223,7 +278,24 @@ class UI {
 
     document.getElementById('file-input').addEventListener('change', async (e) => {
       if (!e.target.files.length) return;
-      if ((await fileManager.loadFiles(e.target.files)).length) fileManager.openFile(0);
+      // 打开刚选中的文件，不要落到列表第 0 项（列表里可能已有更早打开的文档）
+      const loaded = await fileManager.loadFiles(e.target.files);
+      if (loaded.length) {
+        // 一次选多个文件：每个都进标签栏（之前只给第一个建标签，其余只进最近打开）
+        // 先把标签都建好，再打开第一个；openLocalFile 会把当前标签切回第一个
+        loaded.forEach((f) => this.tabs.addOrActivateTab(f));
+        await fileManager.openLocalFile(loaded[0]);
+        // 手机：从抽屉里「打开文件」选完后收起抽屉，否则抽屉还盖着刚打开的正文
+        if (window.matchMedia('(max-width: 640px)').matches) this.closeMobileDrawer();
+      }
+      e.target.value = '';
+    });
+
+    document.getElementById('folder-input')?.addEventListener('change', async (e) => {
+      if (!e.target.files.length) return;
+      // 文件夹是用来浏览文件树的，只打开第一个；整文件夹每个文件都建标签会淹没标签栏
+      const loaded = await fileManager.loadFiles(e.target.files);
+      if (loaded.length) await fileManager.openLocalFile(loaded[0]);
       e.target.value = '';
     });
 
@@ -232,12 +304,80 @@ class UI {
       document.getElementById('file-input').click();
     });
 
-    // 主题：四按钮 segmented（含 auto）
+    // 放弃更改：回到打开时的原文（⋯ 菜单里）
+    document.getElementById('revert-file-btn')?.addEventListener('click', () => {
+      document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+      if (typeof liveEditor !== 'undefined' && liveEditor.revertToOriginal) {
+        void liveEditor.revertToOriginal();
+      }
+    });
+
+    // 缩放：顶栏按钮开菜单；百分比 / 适应宽度 / 适应页面 / 加减档
+    const zoomBtn = document.getElementById('zoom-label-btn');
+    const zoomMenu = document.getElementById('zoom-menu');
+    zoomBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      zoomMenu?.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!zoomMenu || zoomMenu.classList.contains('hidden')) return;
+      if (zoomMenu.contains(e.target) || e.target === zoomBtn) return;
+      zoomMenu.classList.add('hidden');
+    });
+    document.querySelectorAll('[data-zoom-percent]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.zoom?.setPercent(Number(btn.dataset.zoomPercent));
+        zoomMenu?.classList.add('hidden');
+        document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+      });
+    });
+    document.querySelectorAll('[data-zoom-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.zoom?.setMode(btn.dataset.zoomMode);
+        zoomMenu?.classList.add('hidden');
+        document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+      });
+    });
+    document.querySelectorAll('[data-zoom-step]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.zoom?.step(Number(btn.dataset.zoomStep) || 1);
+      });
+    });
+
+    // 主题：顶栏一个太阳/月亮按钮点一下换昼夜；跟随系统、日间底色在「⋯」里
     document.querySelectorAll('.theme-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         this.applyTheme(btn.dataset.theme);
         this.saveConfig();
       });
+    });
+    document.querySelectorAll('[data-day-variant]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.applyDayVariant(btn.dataset.dayVariant);
+      });
+    });
+    document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
+      const stored = this.config.theme;
+      const resolved = stored === 'auto'
+        ? (this._mqDark.matches ? 'dark' : 'light')
+        : stored;
+      this.applyTheme(resolved === 'dark' ? 'light' : 'dark');
+      this.saveConfig();
+    });
+
+    const moreBtn = document.getElementById('toolbar-more-btn');
+    const moreMenu = document.getElementById('toolbar-more-menu');
+    moreBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = moreMenu.classList.toggle('hidden') === false;
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!moreMenu || moreMenu.classList.contains('hidden')) return;
+      if (moreMenu.contains(e.target) || e.target === moreBtn) return;
+      if (document.getElementById('reading-popover')?.contains(e.target)) return;
+      moreMenu.classList.add('hidden');
+      moreBtn?.setAttribute('aria-expanded', 'false');
     });
 
     // 阅读样式 popover
@@ -270,13 +410,52 @@ class UI {
     const shortcutsBtn = document.getElementById('shortcuts-btn');
     const shortcutsModal = document.getElementById('shortcuts-modal');
     shortcutsBtn?.addEventListener('click', () => shortcutsModal.classList.remove('hidden'));
+    document.getElementById('shortcuts-toolbar-btn')?.addEventListener('click', () => {
+      shortcutsModal.classList.remove('hidden');
+      document.getElementById('reading-popover')?.classList.add('hidden');
+    });
+    document.getElementById('reading-toolbar-btn')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const pop = document.getElementById('reading-popover');
+      const menu = document.getElementById('toolbar-more-menu');
+      menu?.classList.add('hidden');
+      pop?.classList.toggle('hidden');
+    });
     shortcutsModal?.querySelectorAll('[data-close-modal]').forEach(el => {
       el.addEventListener('click', () => shortcutsModal.classList.add('hidden'));
     });
 
     // 侧边栏/元数据
-    document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
-    document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
+    document.getElementById('toggle-sidebar').addEventListener('click', () => {
+      const sidebar = document.getElementById('sidebar');
+      // 手机抽屉开着时，「折叠侧栏」应关掉抽屉，而不是只 toggling collapsed（collapsed+mobile-open 仍显示）
+      if (window.matchMedia('(max-width: 640px)').matches && sidebar.classList.contains('mobile-open')) {
+        this.closeMobileDrawer();
+        return;
+      }
+      sidebar.classList.toggle('collapsed');
+    });
+    document.getElementById('toggle-meta').addEventListener('click', () => {
+      const panel = document.getElementById('meta-panel');
+      if (window.matchMedia('(max-width: 640px)').matches) {
+        panel.classList.remove('hidden');
+        panel.classList.toggle('mobile-sheet-open');
+        this.metaPanelClosedByUser = !panel.classList.contains('mobile-sheet-open');
+        return;
+      }
+      panel.classList.toggle('hidden');
+      this.metaPanelClosedByUser = panel.classList.contains('hidden');
+    });
+    document.getElementById('mobile-meta-btn')?.addEventListener('click', () => {
+      const panel = document.getElementById('meta-panel');
+      panel.classList.remove('hidden');
+      panel.classList.toggle('mobile-sheet-open');
+    });
+    const doSave = () => {
+      if (typeof liveEditor !== 'undefined' && liveEditor.save) void liveEditor.save();
+    };
+    document.getElementById('save-file-btn')?.addEventListener('click', doSave);
+    document.getElementById('mobile-save-btn')?.addEventListener('click', doSave);
 
     // 移动端：汉堡按钮 + 遮罩开关抽屉
     this.setupMobileDrawer();
@@ -324,16 +503,42 @@ class UI {
     if ((e.metaKey || e.ctrlKey) && e.key === 't') { e.preventDefault(); this.tabs?.createEmptyTab(); return; }
     if ((e.metaKey || e.ctrlKey) && e.key === 'w') { e.preventDefault(); this.tabs?.closeTab(this.tabs?.activeTab ?? -1); return; }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Tab') { e.preventDefault(); this.tabs?.activateNext(e.shiftKey); return; }
+    // 缩放：Ctrl/Cmd+加减号按档缩放，Ctrl/Cmd+0 回 100%（编辑态也能用）
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
+      e.preventDefault();
+      if (e.key === '0') this.zoom?.setPercent(100);
+      else this.zoom?.step(e.key === '-' ? -1 : 1);
+      return;
+    }
     if (e.key === 'F3') {
       e.preventDefault();
       this.searchStep(e.shiftKey ? -1 : 1);
       return;
     }
-    // Esc 关弹窗
+    // ? 打开快捷键：阅读区是 contenteditable，不能等 inEditable 放行
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+      if (!(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))) {
+        e.preventDefault();
+        shortcutsModal?.classList.toggle('hidden');
+        return;
+      }
+    }
+
+    // Esc 关弹窗 / 关手机抽屉
     if (e.key === 'Escape') {
       if (typeof cmdPalette !== 'undefined' && cmdPalette.isOpen()) { cmdPalette.close(); return; }
       if (shortcutsModal && !shortcutsModal.classList.contains('hidden')) {
         shortcutsModal.classList.add('hidden');
+        return;
+      }
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar && sidebar.classList.contains('mobile-open')) {
+        this.closeMobileDrawer();
+        return;
+      }
+      const meta = document.getElementById('meta-panel');
+      if (meta && meta.classList.contains('mobile-sheet-open')) {
+        meta.classList.remove('mobile-sheet-open');
         return;
       }
     }
@@ -375,12 +580,19 @@ class UI {
         break;
       case 'm':
         e.preventDefault();
-        document.getElementById('meta-panel').classList.toggle('hidden');
+        {
+          const panel = document.getElementById('meta-panel');
+          panel.classList.toggle('hidden');
+          this.metaPanelClosedByUser = panel.classList.contains('hidden');
+        }
         break;
       case '1': case '2': case '3': case '4': {
         e.preventDefault();
-        const map = { '1': 'light', '2': 'dark', '3': 'sepia', '4': 'auto' };
-        this.applyTheme(map[e.key]);
+        // 1 日间 / 2 夜间 / 3 换日间底色（羊皮纸↔纯白）/ 4 跟随系统
+        if (e.key === '1') this.applyTheme('light');
+        else if (e.key === '2') this.applyTheme('dark');
+        else if (e.key === '3') this.applyDayVariant(this.config.dayVariant === 'parchment' ? 'white' : 'parchment');
+        else this.applyTheme('auto');
         this.saveConfig();
         break;
       }
@@ -420,7 +632,13 @@ class UI {
       this._dragDepth = 0;
       overlay.classList.add('hidden');
       if (!e.dataTransfer.files.length) return;
-      if ((await fileManager.loadFiles(e.dataTransfer.files)).length) fileManager.openFile(0);
+      // 拖进来的文件也打开这一批里的第一份，而不是总打开列表第 0 项
+      const loaded = await fileManager.loadFiles(e.dataTransfer.files);
+      if (loaded.length) {
+        // 一次拖多个文件：每个都进标签栏，再打开第一个
+        loaded.forEach((f) => this.tabs.addOrActivateTab(f));
+        await fileManager.openLocalFile(loaded[0]);
+      }
     });
   }
 
@@ -430,7 +648,12 @@ class UI {
     const menuBtn = document.getElementById('mobile-menu-btn');
     if (!sidebar || !overlay) return;
 
+    const mobileMq = window.matchMedia('(max-width: 640px)');
+    const isMobile = () => mobileMq.matches;
+
     const open = () => {
+      // 桌面端左右栏是布局列，不允许用遮罩抽屉盖住正文
+      if (!isMobile()) return;
       sidebar.classList.add('mobile-open');
       overlay.classList.add('visible');
     };
@@ -438,13 +661,15 @@ class UI {
       sidebar.classList.remove('mobile-open');
       overlay.classList.remove('visible');
     };
+    this._openMobileDrawer = open;
+    this._closeMobileDrawer = close;
 
     menuBtn?.addEventListener('click', () => {
       // 移动端：开/关抽屉；桌面端：收起/展开侧栏（折叠后此按钮是唯一的再次展开入口）
-      const isMobile = window.matchMedia('(max-width: 640px)').matches;
-      if (isMobile) {
+      if (isMobile()) {
         sidebar.classList.contains('mobile-open') ? close() : open();
       } else {
+        close();
         sidebar.classList.toggle('collapsed');
       }
     });
@@ -456,10 +681,10 @@ class UI {
       if (e.target.closest('.file-item') && sidebar.classList.contains('mobile-open')) close();
     });
 
-    // 边缘右滑打开抽屉
+    // 边缘右滑打开抽屉：仅窄屏
     let touchStartX = 0, touchStartY = 0, tracking = false;
     document.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
+      if (!isMobile() || e.touches.length !== 1) return;
       const t = e.touches[0];
       if (t.clientX < 24) {  // 仅左边缘 24px 内触发
         tracking = true;
@@ -471,12 +696,23 @@ class UI {
     document.addEventListener('touchend', (e) => {
       if (!tracking) return;
       tracking = false;
+      if (!isMobile()) return;
       const t = e.changedTouches[0];
       const dx = t.clientX - touchStartX;
       const dy = Math.abs(t.clientY - touchStartY);
       // 水平右滑 > 50px 且垂直位移小 → 打开
       if (dx > 50 && dy < 40 && !sidebar.classList.contains('mobile-open')) open();
     }, { passive: true });
+
+    // 从窄屏回到宽屏时清掉抽屉状态，避免遮罩残留
+    const onViewportChange = (e) => {
+      if (!e.matches) close();
+    };
+    if (typeof mobileMq.addEventListener === 'function') {
+      mobileMq.addEventListener('change', onViewportChange);
+    } else if (typeof mobileMq.addListener === 'function') {
+      mobileMq.addListener(onViewportChange);
+    }
   }
 
   switchTab(tab) {
@@ -487,19 +723,45 @@ class UI {
     document.getElementById(`panel-${tab}`).classList.remove('hidden');
   }
 
+  // 主题三档：light（日间）/ dark（夜间）/ auto（跟随系统）。
+  // 日间底色另由 dayVariant 定：'parchment'（羊皮纸，默认）/ 'white'（纯白）。
+  // 老的 'sepia'（护眼）就是羊皮纸，见构造函数里的迁移。
   applyTheme(theme) {
-    document.body.classList.remove('theme-dark', 'theme-sepia');
-    let resolved = theme;
-    if (theme === 'auto') {
-      resolved = this._mqDark.matches ? 'dark' : 'light';
+    if (theme) this.config.theme = theme;
+    const stored = this.config.theme || 'dark';
+    const resolved = stored === 'auto' ? (this._mqDark.matches ? 'dark' : 'light') : stored;
+    document.body.classList.remove('theme-dark', 'theme-sepia', 'theme-parchment');
+    document.documentElement.classList.remove('theme-dark', 'theme-sepia', 'theme-parchment');
+    if (resolved === 'dark') {
+      document.body.classList.add('theme-dark');
+      document.documentElement.classList.add('theme-dark');
+    } else if (this.config.dayVariant === 'parchment') {
+      document.body.classList.add('theme-parchment');
+      document.documentElement.classList.add('theme-parchment');
     }
-    if (resolved === 'dark' || resolved === 'sepia') {
-      document.body.classList.add(`theme-${resolved}`);
-    }
+    // 跟随系统按钮的高亮
     document.querySelectorAll('.theme-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.theme === theme);
+      btn.classList.toggle('active', btn.dataset.theme === stored);
     });
-    this.config.theme = theme;
+    // 日间底色小色块的高亮（⋯ 菜单和阅读样式里各有一份）
+    document.querySelectorAll('[data-day-variant]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dayVariant === this.config.dayVariant);
+    });
+    // 太阳/月亮一键切换的提示
+    const toggle = document.getElementById('theme-toggle-btn');
+    if (toggle) {
+      toggle.setAttribute('aria-label', resolved === 'dark' ? '切换到日间' : '切换到夜间');
+      toggle.setAttribute('title', resolved === 'dark' ? '切换到日间' : '切换到夜间');
+    }
+    document.body.style.colorScheme = resolved === 'dark' ? 'dark' : 'light';
+  }
+
+  // 日间底色：羊皮纸 / 纯白（只在日间生效，夜间不用它）
+  applyDayVariant(variant) {
+    if (variant !== 'parchment' && variant !== 'white') return;
+    this.config.dayVariant = variant;
+    this.applyTheme();
+    this.saveConfig();
   }
 
   applyReading(reading) {
@@ -516,6 +778,8 @@ class UI {
       });
     });
     this.config.reading = r;
+    // 行宽档变了，缩放的基准栏宽跟着变，适应模式要重算
+    this.zoom?.apply();
   }
 
   renderContent(html) {
@@ -534,6 +798,10 @@ class UI {
       container.querySelectorAll('pre code').forEach(block => {
         try { if (typeof hljs !== 'undefined') hljs.highlightElement(block); } catch (e) { /* 单块高亮失败不影响整体 */ }
       });
+      // 只读渲染的后处理：标题 {#id} 藏起、::: 容器转提示块（大文件不走 Milkdown 插件）
+      if (typeof markdownParser !== 'undefined' && typeof markdownParser.postProcessRendered === 'function') {
+        try { markdownParser.postProcessRendered(container.querySelector('.markdown-body') || container); } catch (e) { console.warn('[Render] 后处理失败', e); }
+      }
       // 给代码块插入复制按钮
       if (typeof this.attachCodeCopyButtons === 'function') this.attachCodeCopyButtons(container);
       // 本地相对图片/链接重写（文件夹模式）
@@ -551,6 +819,9 @@ class UI {
   showEmptyState() {
     document.body.classList.add('is-empty');
     document.body.classList.remove('has-file');
+    if (typeof liveEditor !== 'undefined' && liveEditor.destroy) {
+      void liveEditor.destroy();
+    }
     const container = document.getElementById('content-source');
     if (container) {
       container.innerHTML = `
@@ -605,6 +876,10 @@ class UI {
         container.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
           if (headings[i]) el.id = headings[i].id;
         });
+        // 只读渲染的后处理：标题 {#id} 藏起、::: 容器转提示块
+        if (typeof markdownParser !== 'undefined' && typeof markdownParser.postProcessRendered === 'function') {
+          try { markdownParser.postProcessRendered(body); } catch (e) { console.warn('[Render] 后处理失败', e); }
+        }
         if (typeof toast !== 'undefined') toast.success('文件加载完成');
       } catch (e) {
         console.error('[Render] 追加失败', e);
@@ -665,23 +940,18 @@ class UI {
     };
     if (metaTitle) {
       const label = TITLE[docType] || '详情';
-      metaTitle.innerHTML = `<span data-icon="file-text"></span>${label}`;
-      if (typeof Icons !== 'undefined') Icons.hydrate(metaTitle);
+      metaTitle.textContent = label;
     }
 
     if (docType === 'plain') {
-      // 普通 MD：右侧仅作"相关文件"导航，无相关文件时隐藏整面板
+      // 普通 MD：右侧是三块浮板里的「相关文件」。没有其他文件时也留着这一栏，保持预览稿的三栏。
       const html = this.renderRelatedFiles(file);
-      if (html) {
-        metaContent.innerHTML = html;
-        metaPanel.classList.remove('hidden');
-      } else {
-        metaPanel.classList.add('hidden');
-      }
+      metaContent.innerHTML = html || `<div class="related-files"><p class="related-empty">没有其他文件</p></div>`;
+      if (!this.metaPanelClosedByUser) metaPanel.classList.remove('hidden');
     } else {
       // skill / agent / hook：右侧展示结构化详情卡（文件信息 / 属性 / 工作流）
       metaContent.innerHTML = skillParser.renderSkillCard(skill);
-      metaPanel.classList.remove('hidden');
+      if (!this.metaPanelClosedByUser) metaPanel.classList.remove('hidden');
     }
 
     // skill 顶部概览卡
@@ -746,19 +1016,35 @@ class UI {
       });
     }, 0);
 
-    return `<div class="related-files"><h3 class="related-title">相关文件</h3>${sections}</div>`;
+    return `<div class="related-files">${sections}</div>`;
   }
 
   updateFilename(name) {
     const el = document.getElementById('current-filename');
     if (name) {
       el.textContent = name;
+      el.title = name;
       el.classList.remove('toolbar-hint');
       document.title = `${name} — MD Reader`;
     } else {
-      el.textContent = '拖入 .md 文件 · 或点击左侧打开';
+      el.textContent = this.emptyHintText();
+      el.title = '';
       el.classList.add('toolbar-hint');
       document.title = 'MD Reader';
+    }
+  }
+
+  emptyHintText() {
+    if (window.matchMedia('(max-width: 640px)').matches) {
+      return '点左上角菜单 → 打开文件';
+    }
+    return '打开左侧文件，或拖入 .md';
+  }
+
+  updateEmptyHint() {
+    const el = document.getElementById('current-filename');
+    if (el && el.classList.contains('toolbar-hint')) {
+      el.textContent = this.emptyHintText();
     }
   }
 
@@ -768,12 +1054,153 @@ class UI {
 
   updateReadProgress(progress) {
     document.getElementById('read-progress').textContent = `${progress}%`;
-    if (fileManager.currentFile) storage.setProgress(fileManager.currentFile.absPath || fileManager.currentFile.path, progress);
+    if (fileManager.currentFile) {
+      const key = fileManager.currentFile.absPath || fileManager.currentFile.path;
+      fileManager.currentFile.readProgress = progress;
+      storage.setProgress(key, progress);
+    }
   }
 
   handleScroll(el) {
-    this.updateReadProgress(toc.updateFromScroll(el));
+    // 恢复期间不重算进度：内容可能还没排完版，算出的 0 会盖掉已存的好进度；
+    // 位置保存、会话保存照常跑
+    if (!this._restoring) this.updateReadProgress(toc.updateFromScroll(el));
     this.savePosition(el);
+    this.captureTabScroll();
+    if (typeof fileManager !== 'undefined' && typeof fileManager.schedulePersistSession === 'function') {
+      fileManager.schedulePersistSession();
+    }
+  }
+
+  captureTabScroll() {
+    if (!fileManager.currentFile) return;
+    // 刷新后按顺序重开各个标签时，阅读区还停在顶部、位置也还没恢复；
+    // 这时记下来会把会话里存好的位置和锚点盖成 0。恢复期间不记。
+    if (fileManager._restoringSession) return;
+    // 切到另一个标签后、它的位置还没恢复前，不记（见 file-manager openFile）
+    if (this._suspendTabScrollCapture) return;
+    const key = fileManager.storageKey(fileManager.currentFile);
+    const pane = document.getElementById('reader-source');
+    if (!pane) return;
+    if (!this._tabScroll) this._tabScroll = Object.create(null);
+    this._tabScroll[key] = pane.scrollTop;
+    if (!this._tabAnchor) this._tabAnchor = Object.create(null);
+    const anchor = this.captureAnchor(pane);
+    if (anchor) this._tabAnchor[key] = anchor;
+  }
+
+  // 视口顶部落在哪个正文块上、离那块顶部多少像素。
+  // 刷新后屏幕外的代码块先是较矮的占位，按像素恢复会偏；按“第几块 + 偏移”恢复不受上面高度变化影响。
+  proseChildren(pane) {
+    const pm = pane.querySelector('.ProseMirror');
+    if (!pm) return null;
+    // 开头的虚拟光标是装饰节点，不是正文块：编辑过后它会有高度，刷新后没点过正文时高度为 0。
+    // 按高度决定算不算，会让“第几块”在编辑前后差 1，刷新恢复就落到下一块。装饰节点一律不算。
+    return [...pm.children].filter((el) => !el.classList.contains('ProseMirror-widget') && !el.classList.contains('prosemirror-virtual-cursor'));
+  }
+
+  captureAnchor(pane) {
+    const kids = this.proseChildren(pane);
+    if (!kids || !kids.length) return null;
+    const paneTop = pane.getBoundingClientRect().top;
+    for (let i = 0; i < kids.length; i++) {
+      const r = kids[i].getBoundingClientRect();
+      if (r.bottom > paneTop + 1) return { i, off: Math.round(r.top - paneTop), h: Math.round(r.height) };
+    }
+    return null;
+  }
+
+  applyAnchor(pane, anchor) {
+    if (!anchor || typeof anchor.i !== 'number') return false;
+    const kids = this.proseChildren(pane);
+    const el = kids && kids[anchor.i];
+    if (!el) return false;
+    const paneTop = pane.getBoundingClientRect().top;
+    let off = anchor.off || 0;
+    // 视口顶部落在代码块中间时，刷新后这块若还是较矮的占位（或反过来），
+    // 按记下的块高把偏移换成块内比例，等它换成真实高度后再换回来。
+    // 只对代码块按比例换算：代码块的占位和真实内容是整块一起变高变矮。
+    // 表格块高度变了多半是底下多出或少了「左右滑动看更多列」提示，行本身没变，按比例换算反而会偏。
+    if (off < 0 && anchor.h > 0 && el.classList.contains('milkdown-code-block')) {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0 && Math.abs(h - anchor.h) > 2) off = Math.round(off * h / anchor.h);
+    }
+    const delta = (el.getBoundingClientRect().top - paneTop) - off;
+    if (Math.abs(delta) > 1) pane.scrollTop += delta;
+    return true;
+  }
+
+  restoreTabScroll(file) {
+    if (!file) return;
+    const key = fileManager.storageKey(file);
+    const pane = document.getElementById('reader-source');
+    if (!pane || !this._tabScroll) return;
+    if (typeof this._tabScroll[key] === 'number') {
+      pane.scrollTop = this._tabScroll[key];
+      return true;
+    }
+    return false;
+  }
+
+  // 刷新恢复后的一小段时间里，编辑器还会继续排版（代码块工具条、字体等），
+  // 浏览器的滚动锚定会把阅读区再往下带几十像素。这里盯住恢复的位置，
+  // 期间只要不是用户自己滚（滚轮、触摸、按键、按下），被带走就拉回来。
+  holdRestoredScroll(file, pane, target, anchor) {
+    if (typeof target !== 'number' && !anchor) return;
+    if (this._holdScrollCancel) this._holdScrollCancel();
+    const key = fileManager.storageKey(file);
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      clearTimeout(endTimer);
+      for (const ev of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown']) {
+        window.removeEventListener(ev, stop, true);
+      }
+      pane.removeEventListener('scroll', onScroll);
+      this._holdScrollCancel = null;
+    };
+    const onScroll = () => {
+      if (stopped) return;
+      if (!fileManager.currentFile || fileManager.storageKey(fileManager.currentFile) !== key) { stop(); return; }
+      if (anchor && this.proseChildren(pane)) {
+        const before = pane.scrollTop;
+        this.applyAnchor(pane, anchor);
+        if (Math.abs(pane.scrollTop - before) > 1) {
+          this._restoring = true;
+          setTimeout(() => { this._restoring = false; }, 150);
+        }
+        return;
+      }
+      if (typeof target === 'number' && Math.abs(pane.scrollTop - target) > 1) {
+        // 拉回时触发的滚动事件不算用户滚动，不拿它重算进度
+        this._restoring = true;
+        pane.scrollTop = target;
+        setTimeout(() => { this._restoring = false; }, 150);
+      }
+    };
+    const timer = setInterval(onScroll, 100);
+    const endTimer = setTimeout(stop, 3000);
+    for (const ev of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown']) {
+      window.addEventListener(ev, stop, true);
+    }
+    pane.addEventListener('scroll', onScroll);
+    this._holdScrollCancel = stop;
+  }
+
+  clearSearchUI() {
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+    this.handleSearch('');
+  }
+
+  closeMobileDrawer() {
+    if (typeof this._closeMobileDrawer === 'function') this._closeMobileDrawer();
+    else {
+      document.getElementById('sidebar')?.classList.remove('mobile-open');
+      document.getElementById('sidebar-overlay')?.classList.remove('visible');
+    }
   }
 
   savePosition(pane) {
@@ -797,22 +1224,50 @@ class UI {
 
   restorePosition(file) {
     if (!file) return;
-    const pos = storage.getPosition(file.absPath || file.path);
+    // 会话恢复时多个 openFile 会排队 rAF；轮到旧文件时当前文件已换了，跳过，
+    // 否则会把上一篇的位置套到当前正文上，还把算错的进度存到当前文件
+    if (fileManager.currentFile && fileManager.storageKey(fileManager.currentFile) !== fileManager.storageKey(file)) return;
     const pane = document.getElementById('reader-source');
+    if (!pane) return;
+    // 恢复时只显示已存进度、不重算存盘：内容还没排完版时 scrollHeight≈clientHeight，
+    // updateFromScroll 会算出 0，存回去就把好进度盖掉了；等用户滚动时再正常重算
+    const savedProgress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;
+    const showSaved = () => {
+      document.getElementById('read-progress').textContent = `${savedProgress}%`;
+      if (fileManager.currentFile) fileManager.currentFile.readProgress = savedProgress;
+    };
+    // 恢复动作本身会触发滚动事件，600ms 内忽略进度重算
+    this._restoring = true;
+    setTimeout(() => { this._restoring = false; }, 600);
+    // 优先用本标签记下的滚动位置，避免新开文档继承上一篇的文末空白
+    if (this.restoreTabScroll(file)) {
+      const anchor = this._tabAnchor ? this._tabAnchor[fileManager.storageKey(file)] : null;
+      if (anchor) this.applyAnchor(pane, anchor);
+      showSaved();
+      this.holdRestoredScroll(file, pane, pane.scrollTop, anchor);
+      return;
+    }
+    const pos = storage.getPosition(file.absPath || file.path);
     if (pos && pos.headingId) {
-      const target = document.getElementById(pos.headingId);
+      const target = document.getElementById(pos.headingId) ||
+        document.querySelector(`#content-source [id="${CSS.escape(pos.headingId)}"]`);
       if (target) {
         const paneRect = pane.getBoundingClientRect();
         const elRect = target.getBoundingClientRect();
-        pane.scrollTop += (elRect.top - paneRect.top) - pos.offset;
+        pane.scrollTop += (elRect.top - paneRect.top) - (pos.offset || 0);
+        showSaved();
         return;
       }
     }
     // 回退：按百分比
-    const progress = storage.getProgress(file.absPath || file.path);
+    const progress = savedProgress;
     if (progress > 0) {
-      pane.scrollTop = (pane.scrollHeight - pane.clientHeight) * (progress / 100);
+      const scrollable = pane.scrollHeight - pane.clientHeight;
+      if (scrollable > 0) pane.scrollTop = Math.round(scrollable * progress / 100);
+    } else {
+      pane.scrollTop = 0;
     }
+    showSaved();
   }
 
   handleSearch(query) {
