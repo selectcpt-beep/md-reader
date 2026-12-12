@@ -72,7 +72,7 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64"
           ]
         }
       ],
@@ -105,7 +105,8 @@
       "provider": "github",
       "owner": "selectcpt-beep",
       "repo": "md-reader"
-    }
+    },
+    "afterPack": "scripts/after-pack.cjs"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
