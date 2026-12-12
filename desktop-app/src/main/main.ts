@@ -103,12 +103,13 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', (_, argv) => {
-    const filePath = argv.find((a) => isSupportedFile(a));
+    // 一次选多个文件时，参数里可能带多个文件，全部打开，不只取第一个
+    const filePaths = argv.filter((a) => isSupportedFile(a));
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }
-    if (filePath) requestOpenFile(filePath);
+    for (const filePath of filePaths) requestOpenFile(filePath);
   });
 
   // macOS：Finder 双击、右键「打开方式」、拖到 Dock 图标上，系统都通过 open-file
@@ -141,8 +142,8 @@ if (!gotLock) {
     createWindow();
 
     // 首次启动即带文件参数（如系统文件关联双击打开）
-    const firstFile = process.argv.find((a) => isSupportedFile(a));
-    if (firstFile) requestOpenFile(firstFile);
+    // 启动参数里的文件按顺序全部打开，最后一个在前台
+    for (const f of process.argv.filter((a) => isSupportedFile(a))) requestOpenFile(f);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
