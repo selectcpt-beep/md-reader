@@ -1229,6 +1229,11 @@ class UI {
     if (fileManager.currentFile && fileManager.storageKey(fileManager.currentFile) !== fileManager.storageKey(file)) return;
     const pane = document.getElementById('reader-source');
     if (!pane) return;
+    // 从带 #锚点 的相对链接点进来的：不回到上次读到的位置，直接停在链接指的那一节
+    if (typeof fileManager.applyPendingLinkFragment === 'function' && fileManager.applyPendingLinkFragment(file)) {
+      if (this._holdScrollCancel) this._holdScrollCancel();
+      return;
+    }
     // 恢复时只显示已存进度、不重算存盘：内容还没排完版时 scrollHeight≈clientHeight，
     // updateFromScroll 会算出 0，存回去就把好进度盖掉了；等用户滚动时再正常重算
     const savedProgress = storage.getProgress(file.absPath || file.path) || file.readProgress || 0;

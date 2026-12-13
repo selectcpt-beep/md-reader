@@ -23,6 +23,8 @@ class FileManager {
   // 网页端文件夹里图片文件的 blob 地址表：webkitRelativePath 全路径 → blob URL。
   // 网页没有磁盘路径，md 里的相对图片只能靠它解析。
   private assetBlobs = new Map<string, string>();
+  // 点了带 #锚点 的相对链接后，要跳到的那一节。新文件位置恢复完时取走，改成跳到这一节。
+  private pendingLinkFragment: { key: string; fragment: string } | null = null;
 
   private storageKey(file: LocalFile): string {
     return file.absPath || file.path;
@@ -771,8 +773,14 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const file = this.currentFile;
     if (!file) return null;
     const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-    const key = this.resolveAssetKey(baseDir, src);
-    return this.assetBlobs.get(key) || null;
+    // 网页端也要先把 %20 这类编码解码，blob 表的键是真实文件名（空格、中文原样）
+    const decoded = this.decodeRel(src);
+    const key = this.resolveAssetKey(baseDir, decoded);
+    const hit = this.assetBlobs.get(key);
+    if (hit) return hit;
+    // 文件名本身带 % 时，按原样再查一次
+    if (decoded !== src) return this.assetBlobs.get(this.resolveAssetKey(baseDir, src)) || null;
+    return null;
   }
 
   // 图片加载失败时的兜底：先按 blob 表再解析一次（编辑器重渲染可能把 src 打回相对路径），
@@ -811,30 +819,118 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!a || !container.contains(a)) return;
       const href = a.getAttribute('href') || '';
-      if (!href || /^(https?:|mailto:|tel:|file:|blob:|data:|\/\/|#)/i.test(href)) return;
+      if (!href || /^(https?:|mailto:|tel:|file:|blob:|data:|\/\/)/i.test(href)) return;
       const file = this.currentFile;
       if (!file) return;
+      // 本篇内的 #锚点：不让浏览器去改地址、滚整页，改为在阅读区里滚到那一节
+      if (href.startsWith('#')) {
+        let frag = href.slice(1);
+        try { frag = decodeURIComponent(frag); } catch (_) { /* 按原样 */ }
+        if (!frag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.scrollToLinkFragment(frag);
+        return;
+      }
+      const hashAt = href.indexOf('#');
+      let fragment = hashAt >= 0 ? href.slice(hashAt + 1) : '';
+      try { fragment = decodeURIComponent(fragment); } catch (_) { /* 按原样 */ }
       const clean = href.split('#')[0].split('?')[0];
       if (!clean) return;
       let decoded = clean;
       try { decoded = decodeURIComponent(clean); } catch (_) { decoded = clean; }
+      // VitePress 常见写法不带 .md，如 site-config#vite，找不到时再补扩展名试
+      const candidates = /\.(md|markdown|txt)$/i.test(decoded)
+        ? [decoded]
+        : [decoded, decoded.replace(/\/$/, '') + '.md', decoded.replace(/\/$/, '') + '.markdown'];
       let target: LocalFile | undefined;
       if (file.absPath && this.rootPath) {
         const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-        const abs = decoded.startsWith('/')
-          ? this.resolveAbs(this.rootPath.replace(/\\/g, '/'), decoded)
-          : this.resolveAbs(baseDir, decoded);
-        target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+        for (const cand of candidates) {
+          const abs = cand.startsWith('/')
+            ? this.resolveAbs(this.rootPath.replace(/\\/g, '/'), cand)
+            : this.resolveAbs(baseDir, cand);
+          target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+          if (target) break;
+        }
       } else {
         const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-        const key = this.resolveAssetKey(baseDir, decoded);
-        target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
+        for (const cand of candidates) {
+          const key = this.resolveAssetKey(baseDir, cand);
+          target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
+          if (target) break;
+        }
       }
       if (!target) return;
       e.preventDefault();
       e.stopPropagation();
+      // 链接指向当前这篇：不用重新打开（重新打开会问要不要放弃未保存的更改），直接跳到那一节
+      if (this.currentFile && this.storageKey(this.currentFile) === this.storageKey(target)) {
+        if (fragment) this.scrollToLinkFragment(fragment);
+        return;
+      }
+      this.pendingLinkFragment = fragment ? { key: this.storageKey(target), fragment } : null;
       void this.openLocalFile(target);
     }, true);
+  }
+
+  // 新文件打开、位置恢复完时调用：这次打开是从带 #锚点 的链接来的，就改成跳到那一节，返回 true
+  applyPendingLinkFragment(file: LocalFile): boolean {
+    const pending = this.pendingLinkFragment;
+    if (!pending) return false;
+    this.pendingLinkFragment = null;
+    if (!file || this.storageKey(file) !== pending.key) return false;
+    this.scrollToLinkFragment(pending.fragment);
+    return true;
+  }
+
+  // 跳到锚点对应的标题。Milkdown 的标题 id 是文字小写、空格换 -；GitHub 链接的锚点还会去掉标点；
+  // 标题末尾写了 {#自定义id} 的，按自定义 id 找。都对不上时按标题文字本身比一次。
+  scrollToLinkFragment(fragment: string): void {
+    if (!fragment) return;
+    const root = document.getElementById('content-source');
+    if (!root) return;
+    const scope = root.querySelector('.ProseMirror') || root;
+    const headings = Array.from(scope.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
+    const want = fragment.trim().toLowerCase();
+    const githubSlug = (t: string) => t.toLowerCase().trim()
+      .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
+      .replace(/\s/g, '-');
+    const milkSlug = (t: string) => t.toLowerCase().trim().replace(/\s+/g, '-');
+    const explicit = new Map<HTMLElement, string>();
+    const raw = (this.currentFile && this.currentFile.content) || '';
+    const customIds: string[] = [];
+    for (const line of raw.split('\n')) {
+      const m = line.match(/^\s{0,3}#{1,6}\s+.*?\s*\{#([^}\s]+)\}\s*$/);
+      customIds.push(m ? m[1].toLowerCase() : '');
+    }
+    // 源码里的标题和画面上的标题按先后顺序对应（只在数量一致时用自定义 id）
+    if (customIds.length === headings.length) headings.forEach((h, i) => { if (customIds[i]) explicit.set(h, customIds[i]); });
+    // 编辑器里标题末尾的 {#自定义id} 可能还显示着，直接从标题文字里取
+    headings.forEach((h) => {
+      const m = (h.textContent || '').match(/\s\{#([^}\s]+)\}\s*$/);
+      if (m) explicit.set(h, m[1].toLowerCase());
+    });
+    const textOf = (h: HTMLElement) => (h.textContent || '').replace(/\s*\{#[^}]+\}\s*$/, '');
+    const found =
+      headings.find((h) => (h.id || '').toLowerCase() === want) ||
+      headings.find((h) => explicit.get(h) === want) ||
+      headings.find((h) => githubSlug(textOf(h)) === want) ||
+      headings.find((h) => milkSlug(textOf(h)) === want) ||
+      null;
+    const pane = document.getElementById('reader-source');
+    if (!found) {
+      if (pane) pane.scrollTop = 0;
+      return;
+    }
+    if (typeof toc !== 'undefined' && toc && typeof toc.scrollToHeading === 'function') {
+      const idx = headings.filter((h) => (h.textContent || '').trim().length > 0).indexOf(found);
+      toc.scrollToHeading(found.id, idx >= 0 ? idx : undefined);
+    } else if (pane) {
+      pane.scrollTop += found.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    } else {
+      found.scrollIntoView({ block: 'start' });
+    }
   }
 
   // 文件夹选择/拖拽时，把里面的图片文件收进 blob 表（键是 webkitRelativePath 全路径）。
