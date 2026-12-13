@@ -907,13 +907,24 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const raw = (this.currentFile && this.currentFile.content) || '';
     const customIds: string[] = [];
     // 只收标题行（代码块里的 # 行不算），这样 customIds 的顺序和画面上的标题一一对应
-    let fence: string | null = null;
+    // 代码块围栏要记长度：外层用四个反引号、里面嵌三个反引号时，内层那行不算结束
+    let fence: { ch: string; len: number } | null = null;
     for (const line of raw.split('\n')) {
-      const f = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+      const f = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
       if (f) {
-        if (!fence) fence = f[1][0];
-        else if (f[1][0] === fence) fence = null;
-        continue;
+        const mark = f[1];
+        const rest = f[2];
+        if (!fence) {
+          // 反引号开头的围栏，后面的说明文字里不能再有反引号
+          if (!(mark[0] === '`' && rest.includes('`'))) {
+            fence = { ch: mark[0], len: mark.length };
+            continue;
+          }
+        } else {
+          // 结束围栏：同一种字符、长度不小于开始围栏、后面只能有空白
+          if (mark[0] === fence.ch && mark.length >= fence.len && rest.trim() === '') fence = null;
+          continue;
+        }
       }
       if (fence) continue;
       if (!/^\s{0,3}#{1,6}(\s+|$)/.test(line)) continue;
