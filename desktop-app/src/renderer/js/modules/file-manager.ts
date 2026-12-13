@@ -643,7 +643,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   }
 
   // 把文件并入 files 列表（替换或新增）后打开
-  async openLocalFile(file: LocalFile): Promise<void> {
+  async openLocalFile(file: LocalFile): Promise<LocalFile | undefined> {
     const key = this.storageKey(file);
     let idx = this.files.findIndex((f) => this.storageKey(f) === key);
     if (idx < 0) {
@@ -653,7 +653,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       this.files[idx] = file;
     }
     this.renderFileTree();
-    await this.openFile(idx);
+    return await this.openFile(idx);
   }
 
   // 系统文件关联双击打开（S5）：读取文件并以所在目录为根，扫描同目录全部可预览文件
@@ -869,8 +869,14 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
         if (fragment) this.scrollToLinkFragment(fragment);
         return;
       }
-      this.pendingLinkFragment = fragment ? { key: this.storageKey(target), fragment } : null;
-      void this.openLocalFile(target);
+      const pending = fragment ? { key: this.storageKey(target), fragment } : null;
+      this.pendingLinkFragment = pending;
+      // 目标文件没打开成（读取失败、放弃未保存更改时点了取消等），就把这次记下的锚点清掉，
+      // 否则之后手动打开同一文件会莫名跳到这个锚点
+      this.openLocalFile(target).then(
+        (opened) => { if (!opened && pending && this.pendingLinkFragment === pending) this.pendingLinkFragment = null; },
+        () => { if (pending && this.pendingLinkFragment === pending) this.pendingLinkFragment = null; },
+      );
     }, true);
   }
 
@@ -900,8 +906,18 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const explicit = new Map<HTMLElement, string>();
     const raw = (this.currentFile && this.currentFile.content) || '';
     const customIds: string[] = [];
+    // 只收标题行（代码块里的 # 行不算），这样 customIds 的顺序和画面上的标题一一对应
+    let fence: string | null = null;
     for (const line of raw.split('\n')) {
-      const m = line.match(/^\s{0,3}#{1,6}\s+.*?\s*\{#([^}\s]+)\}\s*$/);
+      const f = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+      if (f) {
+        if (!fence) fence = f[1][0];
+        else if (f[1][0] === fence) fence = null;
+        continue;
+      }
+      if (fence) continue;
+      if (!/^\s{0,3}#{1,6}(\s+|$)/.test(line)) continue;
+      const m = line.match(/\s\{#([^}\s]+)\}\s*#*\s*$/);
       customIds.push(m ? m[1].toLowerCase() : '');
     }
     // 源码里的标题和画面上的标题按先后顺序对应（只在数量一致时用自定义 id）
