@@ -2332,14 +2332,14 @@ body:not(.theme-dark) .cmdk-item.active {
   .toolbar-right .toolbar-save-btn {
     order: -1;
   }
-  /* 窄屏顶栏：文件名让位给常用控件；缩放直接可见；搜索默认可收起 */
+  /* 窄屏顶栏：第一行留给文件名+编辑/保存；缩放单独一行直接可见；搜索默认可收起 */
   .toolbar {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
     grid-template-areas:
-      "menu file zoom action more theme searchbtn"
-      "chip chip chip chip chip chip chip"
-      "search search search search search search search";
+      "menu file action more theme searchbtn"
+      "zoom zoom zoom zoom chip chip"
+      "search search search search search search";
     align-items: center;
     column-gap: 6px;
     row-gap: 6px;
@@ -2359,7 +2359,7 @@ body:not(.theme-dark) .cmdk-item.active {
   .toolbar-left .mode-chip {
     grid-area: chip;
     margin-left: 0;
-    justify-self: start;
+    justify-self: end;
   }
   .toolbar-right {
     display: contents;
@@ -2370,18 +2370,16 @@ body:not(.theme-dark) .cmdk-item.active {
   .toolbar-right #done-edit-btn { display: none !important; }
   .toolbar-right .theme-toggle { grid-area: theme; }
   .toolbar-right #theme-toggle-btn { grid-area: theme; }
-  /* 窄屏缩放直接可见：用紧凑 − +，百分比标签点开菜单 */
+  /* 窄屏缩放直接可见：第二行整行 − 百分比 +，不和文件名抢第一行 */
   .toolbar-right .zoom-control {
     display: inline-flex;
     grid-area: zoom;
+    justify-self: start;
   }
   .toolbar-right .zoom-control .zoom-label-btn {
-    min-width: 0;
-    padding: 0 4px;
-    font-size: 11px;
-    max-width: 52px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-width: 52px;
+    padding: 0 6px;
+    font-size: 12px;
   }
   .toolbar-right .search-toggle-btn {
     display: inline-flex;
@@ -2401,8 +2399,8 @@ body:not(.theme-dark) .cmdk-item.active {
   }
   body:not(.search-open) .toolbar {
     grid-template-areas:
-      "menu file zoom action more theme searchbtn"
-      "chip chip chip chip chip chip chip";
+      "menu file action more theme searchbtn"
+      "zoom zoom zoom zoom chip chip";
   }
   /* 「⋯」菜单窄屏也要留着：样式、键位、日间底色、跟随系统、完成编辑 */
   .toolbar-right .toolbar-more-wrap { grid-area: more; }
