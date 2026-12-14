@@ -214,8 +214,12 @@
             if (!quiet) {
                 // 手动保存后留在编辑态：之前会悄悄切回只读，用户再按退格/Delete/Ctrl+Z
                 // 全没反应，还以为“改的字符删不掉”。现在明确告诉用户保存结果和之后能干什么。
+                const leaving = opts && opts.leaving;
                 if (canWriteDisk) {
-                    toastOk(`已保存到原文件 ${session.file.name}，可继续编辑`, 5000);
+                    toastOk(leaving ? `已保存到原文件 ${session.file.name}` : `已保存到原文件 ${session.file.name}，可继续编辑`, 5000);
+                }
+                else if (leaving) {
+                    toastOk(`已保存：下载了 ${session.file.name}（浏览器不能直接写回原文件）`, 6000);
                 }
                 else {
                     toastOk(`已保存：下载了 ${session.file.name}（浏览器不能直接写回原文件）。可继续编辑；不要了点 ⋯ 菜单里的“放弃更改”`, 6000);
@@ -284,12 +288,22 @@
             syncModeUi();
             return true;
         }
-        // 离开编辑前先把未落盘改动静默存进会话，避免丢字
+        // 离开编辑前先处理未保存改动。网页版要真正下载一份，不能只静默留在会话里，
+        // 否则回到阅读后保存按钮被藏起，用户会以为已经存好。
+        // 保存失败或仍是未保存时，留在编辑态，保存入口还在。
         if (dirty) {
+            let ok = false;
             try {
-                await save({ quiet: true });
+                ok = await save({ leaving: true });
             }
-            catch (_) { }
+            catch (_) {
+                ok = false;
+            }
+            if (!ok || dirty) {
+                if (typeof toast !== 'undefined')
+                    toast.info('还没保存成功，仍停在编辑，可以再点保存');
+                return false;
+            }
         }
         session.editing = false;
         document.body.classList.add('is-readonly');
