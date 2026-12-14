@@ -279,8 +279,7 @@ async function mount(root, markdown, opts = {}) {
 
   await crepe.create();
 
-  // 默认可编辑：打开直接能打字，点一下正文就能输入，不用先双击进编辑。
-  // （之前默认只读、双击才打字，和边打边渲染不一致，BOT 审出要改掉）
+  // 默认只读；live-editor 打开文件时传 readonly:true（阅读态），点「编辑」再 setReadonly(false)
   const startReadonly = opts.readonly !== false;
   if (startReadonly) crepe.setReadonly(true);
 

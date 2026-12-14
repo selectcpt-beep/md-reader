@@ -114,7 +114,8 @@
     }
     session = null;
     dirty = false;
-    document.body.classList.remove('is-editing', 'is-dirty', 'is-readonly');
+    document.body.classList.remove('is-editing', 'is-dirty', 'is-readonly', 'is-edit-mode');
+    syncModeUi();
   }
 
   function markDirty(md) {
@@ -215,7 +216,72 @@
     }
   }
 
-  /**
+  function syncModeUi() {
+    const reading = !session || !session.editing;
+    const chip = document.getElementById('mode-chip');
+    if (chip) {
+      chip.textContent = reading ? '阅读' : '编辑中';
+      chip.hidden = !session;
+      chip.dataset.mode = reading ? 'reading' : 'editing';
+    }
+    const editBtn = document.getElementById('edit-file-btn');
+    if (editBtn) {
+      editBtn.setAttribute('aria-pressed', reading ? 'false' : 'true');
+    }
+  }
+
+  function enterEditMode(opts) {
+    const focusAt = opts && opts.focusAt;
+    if (!session || !session.instance) return false;
+    if (session.editing) {
+      if (focusAt && typeof session.instance.focusAt === 'function') {
+        try { session.instance.focusAt(focusAt.x, focusAt.y); } catch (_) {}
+      }
+      return true;
+    }
+    const sidebar = document.getElementById('sidebar');
+    const sidebarCls = sidebar ? sidebar.className : '';
+    session.editing = true;
+    document.body.classList.remove('is-readonly');
+    document.body.classList.add('is-edit-mode');
+    session.instance.setReadonly(false);
+    if (focusAt && typeof session.instance.focusAt === 'function') {
+      try { session.instance.focusAt(focusAt.x, focusAt.y); } catch (_) {}
+    }
+    if (sidebar && sidebar.className !== sidebarCls) sidebar.className = sidebarCls;
+    syncModeUi();
+    if (typeof toast !== 'undefined') toast.info('已进入编辑');
+    return true;
+  }
+
+  async function leaveEditMode() {
+    if (!session || !session.instance) return false;
+    if (!session.editing) {
+      syncModeUi();
+      return true;
+    }
+    // 离开编辑前先把未落盘改动静默存进会话，避免丢字
+    if (dirty) {
+      try { await save({ quiet: true }); } catch (_) {}
+    }
+    session.editing = false;
+    document.body.classList.add('is-readonly');
+    document.body.classList.remove('is-edit-mode');
+    session.instance.setReadonly(true);
+    try {
+      const ae = document.activeElement;
+      if (ae && typeof ae.blur === 'function') ae.blur();
+    } catch (_) {}
+    syncModeUi();
+    if (typeof toast !== 'undefined') toast.info('已回到阅读');
+    return true;
+  }
+
+  function isEditMode() {
+    return !!(session && session.editing);
+  }
+
+    /**
    * @param {object} file LocalFile
    * @param {string} bodyMarkdown 已去掉 frontmatter 的正文
    * @param {string} [frontmatterRaw] 含 --- 的原文前缀
@@ -229,7 +295,9 @@
       return false;
     }
 
-    document.body.classList.add('is-editing');
+    // 打开默认阅读（只读）：手机滑动不易误改；点「编辑」才进入可改
+    document.body.classList.add('is-editing', 'is-readonly');
+    document.body.classList.remove('is-edit-mode');
     root.innerHTML = '';
     const host = document.createElement('div');
     host.id = 'milkdown-root';
@@ -237,8 +305,7 @@
     root.appendChild(host);
 
     const instance = await window.MdLiveEditor.mount(host, bodyMarkdown || '', {
-      // 默认可编辑：打开直接能打字，点一下正文就能输入，不用先双击进编辑
-      readonly: false,
+      readonly: true,
       onChange: (md) => {
         markDirty(md);
         // 编辑中左侧目录跟着正文标题变（短防抖，标题没变不重绘）
@@ -254,10 +321,11 @@
       instance,
       frontmatterRaw: frontmatterRaw || '',
       workingMarkdown: bodyMarkdown || '',
-      editing: true,
+      editing: false,
     };
     dirty = false;
     document.body.classList.remove('is-dirty');
+    syncModeUi();
 
     // 相对图片重写（文件夹模式）：编辑器挂载后统一处理一次。
     // 只读渲染路径在 ui.js 里也会调；编辑器路径是 ProseMirror 节点，这里不调就漏了。
@@ -365,20 +433,8 @@
         document.addEventListener('selectionchange', onGuardSelChange);
         document.addEventListener('mousedown', disarmSelGuard, true);
         document.addEventListener('keydown', disarmSelGuard, true);
-        if (session.editing) return;
-        const sidebar = document.getElementById('sidebar');
-        const sidebarCls = sidebar ? sidebar.className : '';
-        session.editing = true;
-        document.body.classList.remove('is-readonly');
-        session.instance.setReadonly(false);
-        // 双击进编辑后，把光标放到双击的位置（之前只切了只读状态，没定位）
-        try {
-          if (typeof session.instance.focusAt === 'function') {
-            session.instance.focusAt(e.clientX, e.clientY);
-          }
-        } catch (_) {}
-        if (sidebar && sidebar.className !== sidebarCls) sidebar.className = sidebarCls;
-        if (typeof toast !== 'undefined') toast.info('已进入编辑');
+        // 双击仍可进编辑（桌面兜底）；手机主入口是顶栏「编辑」按钮
+        enterEditMode({ focusAt: { x: e.clientX, y: e.clientY } });
       });
     }
 
@@ -524,5 +580,5 @@
     }
   });
 
-  window.liveEditor = { open, destroy, save, isDirty, getSession, canUse, canDiscardChanges, discardUnsavedChanges, revertToOriginal };
+  window.liveEditor = { open, destroy, save, isDirty, getSession, canUse, canDiscardChanges, discardUnsavedChanges, revertToOriginal, enterEditMode, leaveEditMode, isEditMode, syncModeUi };
 })();
