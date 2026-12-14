@@ -456,6 +456,52 @@ class UI {
         };
         document.getElementById('save-file-btn')?.addEventListener('click', doSave);
         document.getElementById('mobile-save-btn')?.addEventListener('click', doSave);
+        const doEnterEdit = () => {
+            if (typeof liveEditor !== 'undefined' && liveEditor.enterEditMode)
+                liveEditor.enterEditMode();
+        };
+        const doLeaveEdit = () => {
+            if (typeof liveEditor !== 'undefined' && liveEditor.leaveEditMode)
+                void liveEditor.leaveEditMode();
+            document.getElementById('toolbar-more-menu')?.classList.add('hidden');
+            document.getElementById('toolbar-more-btn')?.setAttribute('aria-expanded', 'false');
+        };
+        document.getElementById('edit-file-btn')?.addEventListener('click', doEnterEdit);
+        document.getElementById('done-edit-btn')?.addEventListener('click', doLeaveEdit);
+        document.getElementById('done-edit-menu-btn')?.addEventListener('click', doLeaveEdit);
+        const openSearch = () => {
+            document.body.classList.add('search-open');
+            const btn = document.getElementById('search-toggle-btn');
+            if (btn)
+                btn.setAttribute('aria-expanded', 'true');
+            const input = document.getElementById('search-input');
+            if (input) {
+                input.focus();
+                input.select?.();
+            }
+        };
+        const closeSearch = () => {
+            document.body.classList.remove('search-open');
+            const btn = document.getElementById('search-toggle-btn');
+            if (btn)
+                btn.setAttribute('aria-expanded', 'false');
+            const input = document.getElementById('search-input');
+            if (input) {
+                // 收起时清掉高亮，避免阅读时还留着搜索痕迹
+                input.value = '';
+                this.handleSearch('');
+                input.blur();
+            }
+        };
+        document.getElementById('search-toggle-btn')?.addEventListener('click', () => {
+            if (document.body.classList.contains('search-open'))
+                closeSearch();
+            else
+                openSearch();
+        });
+        document.getElementById('search-close-btn')?.addEventListener('click', closeSearch);
+        this._openSearch = openSearch;
+        this._closeSearch = closeSearch;
         // 移动端：汉堡按钮 + 遮罩开关抽屉
         this.setupMobileDrawer();
         // 搜索
@@ -473,6 +519,8 @@ class UI {
                 searchInput.value = '';
                 this.handleSearch('');
                 searchInput.blur();
+                if (typeof this._closeSearch === 'function')
+                    this._closeSearch();
             }
         });
         // 全局快捷键

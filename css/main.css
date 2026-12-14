@@ -785,6 +785,15 @@ body.theme-dark .theme-toggle-btn .theme-icon-sun { display: inline-flex; }
   display: inline-flex;
   align-items: center;
 }
+.search-box .search-input {
+  padding-right: 28px;
+}
+@media (min-width: 641px) {
+  .search-toggle-btn { display: none !important; }
+  .search-close-btn { display: none !important; }
+  body.search-open .search-box,
+  .search-box { display: inline-flex !important; }
+}
 
 .search-icon {
   position: absolute;
@@ -2002,9 +2011,55 @@ mark.search-hit.current {
 body.is-dirty #save-file-btn {
   color: var(--accent-color);
 }
+/* 阅读态只显示「编辑」；编辑态显示「保存」「完成」。无文件时全藏。 */
+body:not(.has-file) #edit-file-btn,
+body:not(.has-file) #save-file-btn,
+body:not(.has-file) #done-edit-btn,
+body:not(.is-readonly) #edit-file-btn,
+body.is-readonly #save-file-btn,
+body.is-readonly #done-edit-btn,
+body:not(.is-editing) #edit-file-btn,
 body:not(.is-editing) #save-file-btn,
-body:not(.has-file) #save-file-btn {
-  opacity: 0.45;
+body:not(.is-editing) #done-edit-btn {
+  display: none !important;
+}
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(127, 127, 127, 0.28);
+  color: var(--text-secondary);
+  background: rgba(127, 127, 127, 0.08);
+}
+.mode-chip[hidden] { display: none !important; }
+.mode-chip[data-mode="editing"] {
+  color: var(--accent-color);
+  border-color: color-mix(in srgb, var(--accent-color) 55%, transparent);
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+/* 编辑态正文区有明显描边，一眼能看出现在能改 */
+body.is-edit-mode #reader-container {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-color) 55%, transparent);
+}
+body.is-readonly #reader-container {
+  box-shadow: none;
+}
+.search-toggle-btn { display: none; }
+.search-close-btn {
+  display: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 6px;
+  cursor: pointer;
 }
 /* 顶栏看得见的保存：不靠被隐藏的 ⋯ 菜单 */
 .toolbar-save-btn {
@@ -2277,30 +2332,79 @@ body:not(.theme-dark) .cmdk-item.active {
   .toolbar-right .toolbar-save-btn {
     order: -1;
   }
-  /* 实际上把保存和主题提到与左侧同一视觉行：用负 margin 不够稳，改成 grid */
+  /* 窄屏顶栏：文件名让位给常用控件；缩放直接可见；搜索默认可收起 */
   .toolbar {
     display: grid;
-    grid-template-columns: auto 1fr auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
     grid-template-areas:
-      "menu file save more theme"
-      "search search search search search";
+      "menu file zoom action more theme searchbtn"
+      "chip chip chip chip chip chip chip"
+      "search search search search search search search";
     align-items: center;
+    column-gap: 6px;
+    row-gap: 6px;
   }
   .toolbar-left {
     display: contents;
   }
   .toolbar-left .mobile-menu-btn { grid-area: menu; }
-  .toolbar-left #current-filename { grid-area: file; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar-left #current-filename {
+    grid-area: file;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .toolbar-left .mode-chip {
+    grid-area: chip;
+    margin-left: 0;
+    justify-self: start;
+  }
   .toolbar-right {
     display: contents;
   }
-  .toolbar-right .toolbar-save-btn { grid-area: save; }
+  /* 阅读=编辑按钮，编辑=保存；完成收到 ⋯ 里腾地方（宽屏仍显示） */
+  .toolbar-right #edit-file-btn,
+  .toolbar-right #save-file-btn { grid-area: action; }
+  .toolbar-right #done-edit-btn { display: none !important; }
   .toolbar-right .theme-toggle { grid-area: theme; }
   .toolbar-right #theme-toggle-btn { grid-area: theme; }
-  /* 窄屏缩放入口收进「⋯」菜单，顶栏不占格 */
-  .toolbar-right .zoom-control { display: none; }
-  .toolbar-right .search-box { grid-area: search; width: 100%; min-width: 0; }
-  /* 「⋯」菜单窄屏也要留着：样式、键位、日间底色、跟随系统、缩放都收在这里 */
+  /* 窄屏缩放直接可见：用紧凑 − +，百分比标签点开菜单 */
+  .toolbar-right .zoom-control {
+    display: inline-flex;
+    grid-area: zoom;
+  }
+  .toolbar-right .zoom-control .zoom-label-btn {
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 11px;
+    max-width: 52px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toolbar-right .search-toggle-btn {
+    display: inline-flex;
+    grid-area: searchbtn;
+  }
+  .toolbar-right .search-box {
+    grid-area: search;
+    width: 100%;
+    min-width: 0;
+    display: none;
+  }
+  body.search-open .toolbar-right .search-box {
+    display: inline-flex;
+  }
+  body.search-open .toolbar-right .search-close-btn {
+    display: inline-flex;
+  }
+  body:not(.search-open) .toolbar {
+    grid-template-areas:
+      "menu file zoom action more theme searchbtn"
+      "chip chip chip chip chip chip chip";
+  }
+  /* 「⋯」菜单窄屏也要留着：样式、键位、日间底色、跟随系统、完成编辑 */
   .toolbar-right .toolbar-more-wrap { grid-area: more; }
   .toolbar-divider {
     display: none;
@@ -2309,9 +2413,9 @@ body:not(.theme-dark) .cmdk-item.active {
     flex-shrink: 0;
   }
 
-  /* 窄屏顶栏只留「保存」：顶栏的样式按钮收到「⋯」菜单里（键位已在别处藏起），
-     否则保存和样式都落在 save 格会重叠；菜单里的快捷键/阅读样式入口要留着 */
-  #reading-toolbar-btn {
+  /* 窄屏顶栏不放样式/键位文字按钮：收到「⋯」；编辑/保存占 action 格 */
+  #reading-toolbar-btn,
+  #shortcuts-toolbar-btn {
     display: none;
   }
 
@@ -2755,6 +2859,23 @@ body.theme-dark .milkdown .milkdown-code-block .cm-gutters {
 body.is-dirty .mobile-save-btn {
   color: var(--accent-color);
   font-weight: 600;
+}
+body.is-readonly .mobile-save-btn,
+body:not(.has-file) .mobile-save-btn,
+body:not(.is-editing) .mobile-save-btn {
+  display: none !important;
+}
+/* ⋯ 菜单里的「完成编辑」只在编辑态出现 */
+body.is-readonly #done-edit-menu-btn,
+body:not(.has-file) #done-edit-menu-btn,
+body:not(.is-editing) #done-edit-menu-btn {
+  display: none !important;
+}
+/* 宽屏显示顶栏「完成」；窄屏用菜单项，顶栏完成已在 mobile 规则里藏起 */
+@media (min-width: 641px) {
+  body.is-edit-mode:not(.is-readonly) #done-edit-btn {
+    display: inline-flex !important;
+  }
 }
 
 

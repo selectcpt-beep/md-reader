@@ -162,6 +162,7 @@
         <div class="toolbar-left">
           <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="展开侧栏" title="展开侧栏" data-icon="menu"></button>
           <span id="current-filename" class="toolbar-hint">点左侧「打开文件」开始阅读</span>
+          <span id="mode-chip" class="mode-chip" data-mode="reading" hidden>阅读</span>
         </div>
         <div class="toolbar-right">
           <!-- 昼夜一键切换：太阳/月亮点一下换昼夜 -->
@@ -170,7 +171,7 @@
             <span class="theme-icon-moon" data-icon="moon"></span>
           </button>
 
-          <!-- 缩放：百分比 + 适应宽度/页面（窄屏时收进 ⋯ 菜单） -->
+          <!-- 缩放：宽屏完整控件；窄屏也直接可见（不再只藏进 ⋯） -->
           <div class="zoom-control">
             <button class="zoom-step-btn" type="button" data-zoom-step="-1" aria-label="缩小" title="缩小 (Ctrl+-)">−</button>
             <button id="zoom-label-btn" class="zoom-label-btn" type="button" aria-label="缩放" title="缩放">适应宽度</button>
@@ -186,6 +187,8 @@
             </div>
           </div>
 
+          <button id="edit-file-btn" class="toolbar-save-btn toolbar-edit-btn" type="button" aria-label="编辑" title="进入编辑" aria-pressed="false">编辑</button>
+          <button id="done-edit-btn" class="toolbar-save-btn toolbar-done-btn" type="button" aria-label="完成" title="回到阅读">完成</button>
           <button id="save-file-btn" class="toolbar-save-btn" type="button" aria-label="保存" title="保存 (Ctrl/Cmd+S)">保存</button>
           <button id="reading-toolbar-btn" class="toolbar-save-btn" type="button" aria-label="阅读样式" title="阅读样式">样式</button>
           <button id="shortcuts-toolbar-btn" class="toolbar-save-btn toolbar-shortcuts-btn" type="button" aria-label="快捷键" title="快捷键 ?">键位</button>
@@ -211,6 +214,7 @@
               <div class="toolbar-more-sep"></div>
               <button id="shortcuts-btn" class="toolbar-more-item" aria-label="快捷键" title="快捷键 ?">快捷键</button>
               <button id="reading-btn" class="toolbar-more-item" aria-label="阅读样式" title="阅读样式">阅读样式</button>
+              <button id="done-edit-menu-btn" class="toolbar-more-item done-edit-menu-btn" aria-label="完成编辑" title="回到阅读">完成编辑，回到阅读</button>
               <button id="revert-file-btn" class="toolbar-more-item" aria-label="放弃更改" title="放弃未保存的更改，回到打开时的原文">放弃更改，回到原文</button>
             </div>
             <div id="reading-popover" class="reading-popover hidden">
@@ -249,10 +253,12 @@
             </div>
           </div>
 
-          <div class="search-box">
+          <button id="search-toggle-btn" class="icon-btn search-toggle-btn" type="button" aria-label="搜索" title="搜索" aria-expanded="false" data-icon="search"></button>
+          <div class="search-box" id="search-box">
             <span class="search-icon" data-icon="search"></span>
             <input type="text" id="search-input" placeholder="搜索文档" title="Enter 跳到下一处" class="search-input">
             <span id="search-count" class="search-count hidden">0/0</span>
+            <button id="search-close-btn" class="search-close-btn" type="button" aria-label="收起搜索" title="收起搜索">×</button>
           </div>
         </div>
       </header>
