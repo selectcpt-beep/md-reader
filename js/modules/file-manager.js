@@ -8,6 +8,8 @@ class FileManager {
     // 网页端文件夹里图片文件的 blob 地址表：webkitRelativePath 全路径 → blob URL。
     // 网页没有磁盘路径，md 里的相对图片只能靠它解析。
     assetBlobs = new Map();
+    // 点了带 #锚点 的相对链接后，要跳到的那一节。新文件位置恢复完时取走，改成跳到这一节。
+    pendingLinkFragment = null;
     storageKey(file) {
         return file.absPath || file.path;
     }
@@ -633,7 +635,7 @@ class FileManager {
             this.files[idx] = file;
         }
         this.renderFileTree();
-        await this.openFile(idx);
+        return await this.openFile(idx);
     }
     // 系统文件关联双击打开（S5）：读取文件并以所在目录为根，扫描同目录全部可预览文件
     async openExternalFile(absPath) {
@@ -670,6 +672,7 @@ class FileManager {
     // ===== 本地资源重写（S4）：md 内相对图片/链接 → 解析为当前文件夹内绝对路径 =====
     // Electron：当前文件来自文件夹扫描（有 absPath）时生效，结果始终限制在当前根目录内，
     //   相对图片改成 file:/// 绝对路径。
+    // 相对链接的点击不在这里处理，见 bindRelativeLinkClicks。
     // 网页端：没有磁盘路径，相对图片按打开文件夹时收的 blob 表解析；解析不到的留给
     //   破图占位处理（handleImageError），不让浏览器显示超大 alt 字。
     rewriteContentAssets(container) {
@@ -686,27 +689,13 @@ class FileManager {
                 const src = img.getAttribute('src') || '';
                 if (!src || /^(https?:|data:|file:|\/\/|#)/i.test(src))
                     return;
-                const abs = this.resolveAbs(baseDir, src);
+                // 路径里的空格、中文常写成 %20 这类编码，先解码再找文件
+                const decodedSrc = this.decodeRel(src);
+                // 以 / 开头的按打开的文件夹根目录算，和网页端的规则一致
+                const abs = decodedSrc.startsWith('/') ? this.resolveAbs(rootNorm, decodedSrc) : this.resolveAbs(baseDir, decodedSrc);
                 if (!abs.startsWith(rootNorm + '/'))
                     return;
                 img.src = 'file:///' + abs.split('/').map((seg) => encodeURIComponent(seg)).join('/');
-            });
-            container.querySelectorAll('a[href]').forEach((a) => {
-                if (a.dataset.localDone)
-                    return;
-                a.dataset.localDone = '1';
-                const href = a.getAttribute('href') || '';
-                if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href))
-                    return;
-                const abs = this.resolveAbs(baseDir, href);
-                const target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
-                if (target) {
-                    a.href = '#';
-                    a.addEventListener('click', (e) => {
-                        e.preventDefault();
-                        void this.openLocalFile(target);
-                    });
-                }
             });
             return;
         }
@@ -729,23 +718,15 @@ class FileManager {
             if (img.complete && img.naturalWidth === 0)
                 this.handleImageError(img);
         });
-        container.querySelectorAll('a[href]').forEach((a) => {
-            if (a.dataset.localDone)
-                return;
-            a.dataset.localDone = '1';
-            const href = a.getAttribute('href') || '';
-            if (!href || /^(https?:|mailto:|tel:|file:|\/\/|#)/i.test(href))
-                return;
-            const key = this.resolveAssetKey(baseDir, href);
-            const target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
-            if (target) {
-                a.href = '#';
-                a.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    void this.openLocalFile(target);
-                });
-            }
-        });
+    }
+    // 相对路径里的百分号编码解码；解不开就按原样
+    decodeRel(rel) {
+        try {
+            return decodeURIComponent(rel);
+        }
+        catch (_) {
+            return rel;
+        }
     }
     // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）
     resolveAbs(baseDir, rel) {
@@ -760,7 +741,10 @@ class FileManager {
             }
             out.push(s);
         }
-        return out.join('/');
+        // baseDir 是绝对路径（以 / 开头）时，开头的空段不能丢，否则 /tmp/a 会变成 tmp/a，
+        // 和根目录、文件列表里的绝对路径都对不上，相对图片和相对链接就解析不到。
+        const joined = out.join('/');
+        return baseDir.startsWith('/') ? '/' + joined : joined;
     }
     // 相对路径 → blob 表里的键。以 / 开头的按文件夹根目录算（GitHub 文档常见写法），
     // 其余按当前 md 所在目录算。键就是 webkitRelativePath 全路径（含首段文件夹名）。
@@ -779,8 +763,16 @@ class FileManager {
         if (!file)
             return null;
         const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
-        const key = this.resolveAssetKey(baseDir, src);
-        return this.assetBlobs.get(key) || null;
+        // 网页端也要先把 %20 这类编码解码，blob 表的键是真实文件名（空格、中文原样）
+        const decoded = this.decodeRel(src);
+        const key = this.resolveAssetKey(baseDir, decoded);
+        const hit = this.assetBlobs.get(key);
+        if (hit)
+            return hit;
+        // 文件名本身带 % 时，按原样再查一次
+        if (decoded !== src)
+            return this.assetBlobs.get(this.resolveAssetKey(baseDir, src)) || null;
+        return null;
     }
     // 图片加载失败时的兜底：先按 blob 表再解析一次（编辑器重渲染可能把 src 打回相对路径），
     // 实在没有就换成小占位图，不让浏览器显示超大 alt 字。
@@ -806,6 +798,188 @@ class FileManager {
         const label = esc(name.length > 24 ? name.slice(0, 24) + '…' : name);
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64"><rect width="220" height="64" rx="8" fill="#e5e7eb"/><text x="110" y="26" font-size="12" text-anchor="middle" fill="#6b7280">图片无法加载</text><text x="110" y="46" font-size="11" text-anchor="middle" fill="#9ca3af">${label}</text></svg>`;
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+    // 正文里的相对链接：用事件代理处理点击。Milkdown 渲染链接后会把那一段重新画一遍，
+    // 直接绑在 <a> 上的点击处理和标记都会跟着丢掉，绑在容器上的不会。
+    bindRelativeLinkClicks() {
+        const container = document.getElementById('content-source');
+        if (!container || container._mdRelLinkBound)
+            return;
+        container._mdRelLinkBound = true;
+        container.addEventListener('click', (e) => {
+            const a = e.target?.closest?.('a[href]');
+            if (!a || !container.contains(a))
+                return;
+            const href = a.getAttribute('href') || '';
+            if (!href || /^(https?:|mailto:|tel:|file:|blob:|data:|\/\/)/i.test(href))
+                return;
+            const file = this.currentFile;
+            if (!file)
+                return;
+            // 本篇内的 #锚点：不让浏览器去改地址、滚整页，改为在阅读区里滚到那一节
+            if (href.startsWith('#')) {
+                let frag = href.slice(1);
+                try {
+                    frag = decodeURIComponent(frag);
+                }
+                catch (_) { /* 按原样 */ }
+                if (!frag)
+                    return;
+                e.preventDefault();
+                e.stopPropagation();
+                this.scrollToLinkFragment(frag);
+                return;
+            }
+            const hashAt = href.indexOf('#');
+            let fragment = hashAt >= 0 ? href.slice(hashAt + 1) : '';
+            try {
+                fragment = decodeURIComponent(fragment);
+            }
+            catch (_) { /* 按原样 */ }
+            const clean = href.split('#')[0].split('?')[0];
+            if (!clean)
+                return;
+            let decoded = clean;
+            try {
+                decoded = decodeURIComponent(clean);
+            }
+            catch (_) {
+                decoded = clean;
+            }
+            // VitePress 常见写法不带 .md，如 site-config#vite，找不到时再补扩展名试
+            const candidates = /\.(md|markdown|txt)$/i.test(decoded)
+                ? [decoded]
+                : [decoded, decoded.replace(/\/$/, '') + '.md', decoded.replace(/\/$/, '') + '.markdown'];
+            let target;
+            if (file.absPath && this.rootPath) {
+                const baseDir = file.absPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+                for (const cand of candidates) {
+                    const abs = cand.startsWith('/')
+                        ? this.resolveAbs(this.rootPath.replace(/\\/g, '/'), cand)
+                        : this.resolveAbs(baseDir, cand);
+                    target = this.files.find((f) => f.absPath && f.absPath.replace(/\\/g, '/') === abs);
+                    if (target)
+                        break;
+                }
+            }
+            else {
+                const baseDir = (file.path || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+                for (const cand of candidates) {
+                    const key = this.resolveAssetKey(baseDir, cand);
+                    target = this.files.find((f) => (f.path || '').replace(/\\/g, '/') === key);
+                    if (target)
+                        break;
+                }
+            }
+            if (!target)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            // 链接指向当前这篇：不用重新打开（重新打开会问要不要放弃未保存的更改），直接跳到那一节
+            if (this.currentFile && this.storageKey(this.currentFile) === this.storageKey(target)) {
+                if (fragment)
+                    this.scrollToLinkFragment(fragment);
+                return;
+            }
+            const pending = fragment ? { key: this.storageKey(target), fragment } : null;
+            this.pendingLinkFragment = pending;
+            // 目标文件没打开成（读取失败、放弃未保存更改时点了取消等），就把这次记下的锚点清掉，
+            // 否则之后手动打开同一文件会莫名跳到这个锚点
+            this.openLocalFile(target).then((opened) => { if (!opened && pending && this.pendingLinkFragment === pending)
+                this.pendingLinkFragment = null; }, () => { if (pending && this.pendingLinkFragment === pending)
+                this.pendingLinkFragment = null; });
+        }, true);
+    }
+    // 新文件打开、位置恢复完时调用：这次打开是从带 #锚点 的链接来的，就改成跳到那一节，返回 true
+    applyPendingLinkFragment(file) {
+        const pending = this.pendingLinkFragment;
+        if (!pending)
+            return false;
+        this.pendingLinkFragment = null;
+        if (!file || this.storageKey(file) !== pending.key)
+            return false;
+        this.scrollToLinkFragment(pending.fragment);
+        return true;
+    }
+    // 跳到锚点对应的标题。Milkdown 的标题 id 是文字小写、空格换 -；GitHub 链接的锚点还会去掉标点；
+    // 标题末尾写了 {#自定义id} 的，按自定义 id 找。都对不上时按标题文字本身比一次。
+    scrollToLinkFragment(fragment) {
+        if (!fragment)
+            return;
+        const root = document.getElementById('content-source');
+        if (!root)
+            return;
+        const scope = root.querySelector('.ProseMirror') || root;
+        const headings = Array.from(scope.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+        const want = fragment.trim().toLowerCase();
+        const githubSlug = (t) => t.toLowerCase().trim()
+            .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
+            .replace(/\s/g, '-');
+        const milkSlug = (t) => t.toLowerCase().trim().replace(/\s+/g, '-');
+        const explicit = new Map();
+        const raw = (this.currentFile && this.currentFile.content) || '';
+        const customIds = [];
+        // 只收标题行（代码块里的 # 行不算），这样 customIds 的顺序和画面上的标题一一对应
+        // 代码块围栏要记长度：外层用四个反引号、里面嵌三个反引号时，内层那行不算结束
+        let fence = null;
+        for (const line of raw.split('\n')) {
+            const f = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+            if (f) {
+                const mark = f[1];
+                const rest = f[2];
+                if (!fence) {
+                    // 反引号开头的围栏，后面的说明文字里不能再有反引号
+                    if (!(mark[0] === '`' && rest.includes('`'))) {
+                        fence = { ch: mark[0], len: mark.length };
+                        continue;
+                    }
+                }
+                else {
+                    // 结束围栏：同一种字符、长度不小于开始围栏、后面只能有空白
+                    if (mark[0] === fence.ch && mark.length >= fence.len && rest.trim() === '')
+                        fence = null;
+                    continue;
+                }
+            }
+            if (fence)
+                continue;
+            if (!/^\s{0,3}#{1,6}(\s+|$)/.test(line))
+                continue;
+            const m = line.match(/\s\{#([^}\s]+)\}\s*#*\s*$/);
+            customIds.push(m ? m[1].toLowerCase() : '');
+        }
+        // 源码里的标题和画面上的标题按先后顺序对应（只在数量一致时用自定义 id）
+        if (customIds.length === headings.length)
+            headings.forEach((h, i) => { if (customIds[i])
+                explicit.set(h, customIds[i]); });
+        // 编辑器里标题末尾的 {#自定义id} 可能还显示着，直接从标题文字里取
+        headings.forEach((h) => {
+            const m = (h.textContent || '').match(/\s\{#([^}\s]+)\}\s*$/);
+            if (m)
+                explicit.set(h, m[1].toLowerCase());
+        });
+        const textOf = (h) => (h.textContent || '').replace(/\s*\{#[^}]+\}\s*$/, '');
+        const found = headings.find((h) => (h.id || '').toLowerCase() === want) ||
+            headings.find((h) => explicit.get(h) === want) ||
+            headings.find((h) => githubSlug(textOf(h)) === want) ||
+            headings.find((h) => milkSlug(textOf(h)) === want) ||
+            null;
+        const pane = document.getElementById('reader-source');
+        if (!found) {
+            if (pane)
+                pane.scrollTop = 0;
+            return;
+        }
+        if (typeof toc !== 'undefined' && toc && typeof toc.scrollToHeading === 'function') {
+            const idx = headings.filter((h) => (h.textContent || '').trim().length > 0).indexOf(found);
+            toc.scrollToHeading(found.id, idx >= 0 ? idx : undefined);
+        }
+        else if (pane) {
+            pane.scrollTop += found.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        }
+        else {
+            found.scrollIntoView({ block: 'start' });
+        }
     }
     // 文件夹选择/拖拽时，把里面的图片文件收进 blob 表（键是 webkitRelativePath 全路径）。
     // 只收图片；md/txt 照常走 loadFile。单个文件上传时没有图片，不影响。
