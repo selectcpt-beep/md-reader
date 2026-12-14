@@ -3127,3 +3127,92 @@ body:not(.is-editing) #done-edit-menu-btn {
     bottom: 44px;
   }
 }
+
+/* 宽屏顶栏：编辑态多出「完成」「保存」和状态标记时，文件名不要被挤成两三个字母。
+   右侧可以收缩，优先让搜索框变窄，文件名至少留出能认出名字的宽度。 */
+@media (min-width: 641px) {
+  .toolbar-left {
+    flex: 0 1 auto;
+    min-width: 7.5em;
+  }
+  .toolbar-left #current-filename {
+    min-width: 4.5em;
+    white-space: nowrap;
+  }
+  .toolbar-right {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .toolbar-right .search-box {
+    flex: 0 1 140px;
+    min-width: 72px;
+  }
+  .toolbar-right .search-box .search-input {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* 中等宽度：样式、键位仍在「⋯」里，顶栏先留给文件名、搜索和更多，避免被挤出可视范围 */
+@media (min-width: 641px) and (max-width: 1240px) {
+  #reading-toolbar-btn,
+  #shortcuts-toolbar-btn {
+    display: none !important;
+  }
+}
+
+/* 中等宽度桌面：搜索先收成图标，点开再展开，避免编辑态把搜索和更多挤出顶栏 */
+@media (min-width: 641px) and (max-width: 1359px) {
+  .toolbar-right .search-toggle-btn {
+    display: inline-flex !important;
+  }
+  .toolbar-right .search-box,
+  body.search-open .toolbar-right .search-box {
+    display: none !important;
+  }
+  body.search-open .toolbar {
+    flex-wrap: wrap;
+  }
+  body.search-open .toolbar-right .search-box {
+    display: inline-flex !important;
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+    margin-top: 6px;
+  }
+  body.search-open .toolbar-right .search-close-btn {
+    display: inline-flex !important;
+  }
+}
+
+/* 桌面顶栏放不下时换行，不要把保存、更多、搜索裁掉 */
+@media (min-width: 641px) {
+  .toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .toolbar-right {
+    flex-wrap: nowrap;
+    flex-shrink: 1;
+    min-width: 0;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+  body.search-open .toolbar-right {
+    flex-wrap: wrap;
+  }
+}
+
+/* 1280 左右：搜索框可以变窄，编辑态整组控件不必掉到第二行 */
+@media (min-width: 1181px) {
+  body:not(.search-open) .toolbar {
+    flex-wrap: nowrap;
+  }
+  .toolbar-right {
+    flex: 1 1 auto;
+  }
+  .toolbar-right .search-box {
+    flex: 0 1 140px;
+    min-width: 88px;
+  }
+}
