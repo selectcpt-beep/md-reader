@@ -3216,3 +3216,49 @@ body:not(.is-editing) #done-edit-menu-btn {
     min-width: 88px;
   }
 }
+
+/* 窗口偏窄、左右栏都展开时，两栏仍各占 250，中间会被挤到正文竖排，
+   完成和缩放也会被挤出中间栏。这时让左右栏先变窄，中间至少留下能放下顶栏和正文的宽度。
+   左右栏仍留在布局里，不改成盖住正文的浮层。栏变窄后，打开文件夹等按钮改为上下排列，避免被裁掉。 */
+@media (min-width: 641px) and (max-width: 760px) {
+  .app-container {
+    padding: 6px;
+    gap: 6px;
+  }
+}
+@media (min-width: 641px) {
+  .sidebar:not(.collapsed) {
+    flex-shrink: 1;
+    min-width: 124px;
+    container-type: inline-size;
+  }
+  .meta-panel:not(.hidden) {
+    flex-shrink: 1;
+    min-width: 110px;
+  }
+  .main-content {
+    min-width: 370px;
+  }
+  .sidebar .panel-actions {
+    flex-wrap: wrap;
+  }
+  .sidebar .panel-actions .btn {
+    flex: 1 1 7.2em;
+    min-width: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+
+@container (max-width: 190px) {
+  .sidebar .tab-btn {
+    white-space: nowrap;
+    padding-left: 2px;
+    padding-right: 2px;
+    gap: 0;
+    font-size: 12px;
+  }
+  .sidebar .tab-btn [data-icon] {
+    display: none;
+  }
+}
