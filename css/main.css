@@ -3239,6 +3239,11 @@ body:not(.is-editing) #done-edit-menu-btn {
   .main-content {
     min-width: 370px;
   }
+}
+
+/* 只有左栏真的变窄、三个按钮一行放不下时，打开文件夹、打开文件、清空才改为上下排列。
+   宽窗口左栏保持原来的一行三钮。 */
+@container (max-width: 224px) {
   .sidebar .panel-actions {
     flex-wrap: wrap;
   }
