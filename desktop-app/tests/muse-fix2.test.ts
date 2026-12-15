@@ -177,8 +177,8 @@ describe('B：缩放数学', () => {
     expect(ZoomMath.factorFor('percent', 125, 800, 600, 800)).toBeCloseTo(1.25);
     expect(ZoomMath.factorFor('percent', 75, 800, 600, 800)).toBeCloseTo(0.75);
   });
-  it('标签：适应宽度/适应页面/百分比', () => {
-    expect(ZoomMath.labelFor({ mode: 'fit-width', percent: 100 })).toBe('适应宽度');
+  it('标签：缩放/适应页面/百分比', () => {
+    expect(ZoomMath.labelFor({ mode: 'fit-width', percent: 100 })).toBe('缩放');
     expect(ZoomMath.labelFor({ mode: 'fit-page', percent: 100 })).toBe('适应页面');
     expect(ZoomMath.labelFor({ mode: 'percent', percent: 125 })).toBe('125%');
   });
