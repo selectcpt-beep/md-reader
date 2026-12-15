@@ -1,6 +1,6 @@
 {
   "name": "md-reader",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "description": "本地 MD 阅读器 - 资料文件夹浏览 + Markdown 预览 + 系统文件关联",
   "main": "dist/main/main.js",
   "author": "ANGETE",
@@ -10,7 +10,7 @@
     "dev": "npm run build:main && npm run build:preload && npm run build:renderer && electron .",
     "build:main": "tsc -p tsconfig.main.json",
     "build:preload": "tsc -p tsconfig.preload.json",
-    "build:renderer": "tsc -p tsconfig.renderer.json && node scripts/copy-renderer.mjs",
+    "build:renderer": "npm run bundle:milkdown && tsc -p tsconfig.renderer.json && node scripts/copy-renderer.mjs",
     "typecheck": "npm run build:main -- --noEmit && npm run build:preload -- --noEmit && npm run build:renderer -- --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -18,7 +18,8 @@
     "lint:fix": "eslint src --ext .ts --fix",
     "postinstall": "electron-builder install-app-deps",
     "build:win": "npm run build:main && npm run build:preload && npm run build:renderer && electron-builder --win nsis portable --publish never",
-    "build:mac": "npm run build:main && npm run build:preload && npm run build:renderer && electron-builder --mac --publish never"
+    "build:mac": "npm run build:main && npm run build:preload && npm run build:renderer && electron-builder --mac --publish never",
+    "bundle:milkdown": "node scripts/bundle-milkdown.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -27,12 +28,14 @@
     "@vitest/coverage-v8": "~4.1.10",
     "electron": "^31.0.0",
     "electron-builder": "^24.13.3",
+    "esbuild": "^0.28.2",
     "eslint": "^8.57.0",
     "prettier": "^3.3.0",
     "typescript": "^5.5.0",
     "vitest": "~4.1.10"
   },
   "dependencies": {
+    "@milkdown/crepe": "^7.25.0",
     "electron-updater": "^6.3.0"
   },
   "build": {
@@ -62,14 +65,21 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "MD Reader"
+      "shortcutName": "MD Reader",
+      "artifactName": "MD-Reader-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
           ]
         }
       ],
@@ -77,7 +87,8 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": true,
       "entitlements": "resources/entitlements.mac.plist",
-      "entitlementsInherit": "resources/entitlements.mac.plist"
+      "entitlementsInherit": "resources/entitlements.mac.plist",
+      "artifactName": "MD-Reader-${version}-${arch}.${ext}"
     },
     "dmg": {
       "sign": true,
@@ -102,6 +113,13 @@
       "provider": "github",
       "owner": "selectcpt-beep",
       "repo": "md-reader"
+    },
+    "afterPack": "scripts/after-pack.cjs",
+    "portable": {
+      "artifactName": "MD-Reader-Portable-${version}.${ext}"
     }
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

@@ -46,10 +46,13 @@ interface WatchSetupResult {
 
 // 预加载暴露给渲染进程的 API 表面
 interface ElectronAPI {
+  browser?: boolean;
   fs: {
+    canWriteDisk?: boolean;
     pickFolder: () => Promise<PickFolderResult>;
     readDir: (absPath: string) => Promise<{ nodes: FileNode[] }>;
     readFile: (absPath: string) => Promise<ReadFileResult>;
+    writeFile: (absPath: string, content: string) => Promise<{ size: number; mtimeMs: number }>;
     watch: (absPath: string, recursive: boolean) => Promise<WatchSetupResult>;
     unwatch: (watchId: number) => Promise<void>;
     onWatchEvent: (callback: (event: WatchEvent) => void) => () => void;

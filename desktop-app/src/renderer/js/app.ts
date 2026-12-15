@@ -27,6 +27,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // UI 立即就绪
   ui.init();
 
+  // 正文里相对链接的点击（事件代理，见 file-manager.ts）
+  fileManager.bindRelativeLinkClicks();
+
   document.getElementById('content-source')!.innerHTML = `
     <div class="empty-state">
       <div class="empty-icon">${Icons.fileText({ size: 64 })}</div>
@@ -37,9 +40,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   fileManager.renderHistory();
 
-  // 系统文件关联 / 二次实例传递的文件（S5）
-  window.api.app.onOpenFile((filePath) => {
-    document.body.classList.remove('is-empty');
-    void fileManager.openExternalFile(filePath);
-  });
+  // 系统文件关联 / 二次实例传递的文件（S5）。浏览器里没有桌面接口，跳过。
+  if (window.api && window.api.app && typeof window.api.app.onOpenFile === 'function') {
+    // 一次打开多个文件时会连着收到多条消息。逐个排队打开，
+    // 否则几个文件同时读、同时打开，最后停在哪个文件上不确定。
+    let openQueue: Promise<void> = Promise.resolve();
+    window.api.app.onOpenFile((filePath) => {
+      document.body.classList.remove('is-empty');
+      openQueue = openQueue
+        .then(() => fileManager.openExternalFile(filePath))
+        .catch(() => undefined);
+    });
+  }
 });

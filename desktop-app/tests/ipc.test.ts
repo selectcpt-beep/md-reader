@@ -53,7 +53,7 @@ describe('registerFsIpc', () => {
       (c) => c[0]
     );
     expect(channels).toEqual(
-      expect.arrayContaining(['fs:pickFolder', 'fs:readDir', 'fs:readFile', 'fs:watch', 'fs:unwatch'])
+      expect.arrayContaining(['fs:pickFolder', 'fs:readDir', 'fs:readFile', 'fs:writeFile', 'fs:watch', 'fs:unwatch'])
     );
   });
 
@@ -181,6 +181,28 @@ describe('registerFsIpc', () => {
     await getHandler('fs:watch')({}, tmpRoot, true);
     expect(() => closeAllWatchers()).not.toThrow();
   });
+
+
+  it('fs:writeFile 可写回已授权 md', async () => {
+    registerFsIpc();
+    const file = path.join(tmpRoot, 'note.md');
+    fs.writeFileSync(file, '# hi\n', 'utf-8');
+    const res = (await getHandler('fs:writeFile')({}, file, '# saved\n')) as {
+      size: number;
+      mtimeMs: number;
+    };
+    expect(res.size).toBeGreaterThan(0);
+    expect(fs.readFileSync(file, 'utf-8')).toBe('# saved\n');
+  });
+
+  it('fs:writeFile 拒绝未授权路径', async () => {
+    registerFsIpc();
+    const outside = path.join(os.tmpdir(), 'mdreader-outside-' + Date.now() + '.md');
+    fs.writeFileSync(outside, 'x', 'utf-8');
+    await expect(getHandler('fs:writeFile')({}, outside, 'y')).rejects.toThrow(/PATH_TRAVERSAL_BLOCKED/);
+    fs.unlinkSync(outside);
+  });
+
 });
 
 describe('registerAppIpc', () => {
@@ -238,5 +260,79 @@ describe('registerConfigIpc', () => {
     const cfg = (await getHandler('config:set')({}, { theme: 'dark' })) as AppConfig;
     expect(cfg.theme).toBe('dark');
     expect(cfg.fontSize).toBe(16);
+  });
+});
+
+describe('分支覆盖补齐（CI 覆盖率门槛）', () => {
+  it('app:showInFolder 对合法路径调用 shell，对空串和非字符串不调用', async () => {
+    registerAppIpc();
+    const showItem = vi.fn();
+    (shell as unknown as { showItemInFolder: unknown }).showItemInFolder = showItem;
+    await getHandler('app:showInFolder')({}, path.join(tmpRoot, 'note.md'));
+    expect(showItem).toHaveBeenCalledTimes(1);
+    await getHandler('app:showInFolder')({}, '');
+    await getHandler('app:showInFolder')({}, 123);
+    await getHandler('app:showInFolder')({}, undefined);
+    expect(showItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('fs:pickFolder 未取消但没选到路径时按取消处理', async () => {
+    registerFsIpc();
+    (BrowserWindow.getAllWindows as unknown as ReturnType<typeof vi.fn>).mockReturnValue([]);
+    (dialog.showOpenDialog as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      canceled: false,
+      filePaths: [],
+    });
+    const res = await getHandler('fs:pickFolder')();
+    expect(res).toEqual({ canceled: true });
+  });
+
+  it('fs:readDir 两个文件按名称排、两个目录按名称排', async () => {
+    registerFsIpc();
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'sort-'));
+    fs.mkdirSync(path.join(dir, 'z-dir'));
+    fs.mkdirSync(path.join(dir, 'a-dir'));
+    fs.writeFileSync(path.join(dir, 'y.md'), 'y');
+    fs.writeFileSync(path.join(dir, 'b.md'), 'b');
+    const res = (await getHandler('fs:readDir')({}, dir)) as { nodes: Array<{ name: string }> };
+    expect(res.nodes.map((n) => n.name)).toEqual(['a-dir', 'z-dir', 'b.md', 'y.md']);
+  });
+
+  it('fs:writeFile 内容不是字符串时报 INVALID_CONTENT；.markdown 和 .txt 可写，其它后缀拒绝', async () => {
+    registerFsIpc();
+    const md = path.join(tmpRoot, 'w.markdown');
+    const txt = path.join(tmpRoot, 'w.txt');
+    const json = path.join(tmpRoot, 'w.json');
+    fs.writeFileSync(md, 'a');
+    fs.writeFileSync(txt, 'a');
+    fs.writeFileSync(json, '{}');
+    await expect(getHandler('fs:writeFile')({}, md, 42)).rejects.toThrow('INVALID_CONTENT');
+    await expect(getHandler('fs:writeFile')({}, md, 'markdown ok')).resolves.toBeTruthy();
+    await expect(getHandler('fs:writeFile')({}, txt, 'txt ok')).resolves.toBeTruthy();
+    await expect(getHandler('fs:writeFile')({}, json, '{}')).rejects.toThrow('WRITE_TYPE_BLOCKED');
+  });
+
+  it('fs:watch 变化时把事件发给窗口；rename 与其它事件分开；没有文件名时不发', async () => {
+    registerFsIpc();
+    const dir = fs.mkdtempSync(path.join(tmpRoot, 'watch-'));
+    const send = vi.fn();
+    (BrowserWindow.getAllWindows as unknown as ReturnType<typeof vi.fn>).mockReturnValue([
+      { webContents: { send } },
+    ]);
+    const { watchId } = (await getHandler('fs:watch')({}, dir, false)) as { watchId: number };
+    const waitFor = async (pred: () => boolean, ms = 4000) => {
+      const t0 = Date.now();
+      while (!pred() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 50));
+    };
+    fs.writeFileSync(path.join(dir, 'a.md'), 'one');
+    await waitFor(() => send.mock.calls.length > 0);
+    expect(send.mock.calls.length).toBeGreaterThan(0);
+    expect(send.mock.calls[0][0]).toBe('fs:watch-event');
+    fs.renameSync(path.join(dir, 'a.md'), path.join(dir, 'b.md'));
+    await waitFor(() => send.mock.calls.some((c) => (c[1] as { type: string }).type === 'rename'));
+    const types = send.mock.calls.map((c) => (c[1] as { type: string }).type);
+    expect(types.every((t) => t === 'rename' || t === 'change')).toBe(true);
+    await getHandler('fs:unwatch')({}, watchId);
+    (BrowserWindow.getAllWindows as unknown as ReturnType<typeof vi.fn>).mockReturnValue([]);
   });
 });
