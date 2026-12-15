@@ -5,6 +5,7 @@ import { registerFsIpc, closeAllWatchers } from './ipc/fs';
 import { registerAppIpc } from './ipc/app';
 import { registerConfigIpc } from './ipc/config';
 import { getConfigStore, getUserDataDir } from './services/config-store';
+import { initAutoUpdate } from './services/updater';
 import { addAllowedRoot } from './utils/path';
 
 // 高 DPI 支持（Windows）
@@ -140,6 +141,9 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
 
     createWindow();
+
+    // 自动更新：打包版启动后静默检查，有新版才弹框（失败不打扰）
+    initAutoUpdate(() => mainWindow);
 
     // 首次启动即带文件参数（如系统文件关联双击打开）
     // 启动参数里的文件按顺序全部打开，最后一个在前台

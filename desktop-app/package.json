@@ -1,6 +1,6 @@
 {
   "name": "md-reader",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "本地 MD 阅读器 - 资料文件夹浏览 + Markdown 预览 + 系统文件关联",
   "main": "dist/main/main.js",
   "author": "ANGETE",
@@ -71,6 +71,12 @@
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "arm64"
           ]
