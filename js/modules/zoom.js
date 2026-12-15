@@ -44,10 +44,12 @@ const ZoomMath = {
         return clamp(ZoomMath.clampPercent(percent) / 100);
     },
     labelFor(state) {
+        // 默认/适应宽度时中间写「缩放」（控件名），菜单里仍保留「适应宽度」选项；
+        // 点过加减后继续显示百分比。
         if (!state)
-            return '适应宽度';
+            return '缩放';
         if (state.mode === 'fit-width')
-            return '适应宽度';
+            return '缩放';
         if (state.mode === 'fit-page')
             return '适应页面';
         return `${ZoomMath.clampPercent(state.percent)}%`;
