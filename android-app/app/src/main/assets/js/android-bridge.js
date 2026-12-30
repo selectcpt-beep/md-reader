@@ -215,6 +215,26 @@
     }, 2500);
   }
 
+  // 系统返回键：先关浮层（抽屉/面板/弹层），都没开才退出 App；返回 true 表示已处理
+  window.__mdHandleBack = function () {
+    var sidebar = document.getElementById('sidebar');
+    if (sidebar && sidebar.classList.contains('mobile-open')) {
+      sidebar.classList.remove('mobile-open');
+      var ov = document.getElementById('sidebar-overlay');
+      if (ov) ov.classList.remove('visible');
+      return true;
+    }
+    var closables = ['meta-panel', 'reading-popover', 'shortcuts-modal', 'cmdk'];
+    for (var i = 0; i < closables.length; i++) {
+      var el = document.getElementById(closables[i]);
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        return true;
+      }
+    }
+    return false;
+  };
+
   // 状态栏图标颜色跟随页面主题（深色主题下用浅色图标）
   function syncStatusBarIcons() {
     try {

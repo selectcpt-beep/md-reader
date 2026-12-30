@@ -1704,10 +1704,15 @@ mark.search-hit.current {
     display: none;
   }
 
-  /* 阅读样式 popover / 快捷键按钮在窄屏隐藏，腾出空间 */
-  .reading-popover-wrap,
+  /* 阅读样式浮层在手机上可用：固定贴屏幕右上，不随工具栏宽度溢出 */
   #shortcuts-btn {
     display: none;
+  }
+  .reading-popover {
+    position: fixed;
+    top: 92px;
+    right: 8px;
+    width: min(240px, calc(100vw - 16px));
   }
 
   /* 主题切换只保留浅色/深色 */

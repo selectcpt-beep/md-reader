@@ -119,24 +119,24 @@ class TabManager {
   }
 
   addOrActivateTab(file) {
-    // 查找是否已打开
+    // 查找是否已打开；只切高亮/重建标签条，不重新走 openFile（否则 openFile→activateTab→openFile 递归）
     const existing = this.tabs.findIndex(t => t.file && fileManager.storageKey(t.file) === fileManager.storageKey(file));
     if (existing >= 0) {
-      this.activateTab(existing);
+      this.activeTab = existing;
+      this.render();
+      this.showBar();
       return;
     }
-    const tab = { file, element: null };
-    this.tabs.push(tab);
-    this.activateTab(this.tabs.length - 1);
+    this.tabs.push({ file, element: null });
+    this.activeTab = this.tabs.length - 1;
+    this.render();
     this.showBar();
   }
 
   activateTab(idx) {
     if (idx < 0 || idx >= this.tabs.length) return;
     this.activeTab = idx;
-    this.tabs.forEach((t, i) => {
-      t.element?.classList.toggle('active', i === idx);
-    });
+    this.render();
     const tab = this.tabs[idx];
     if (tab.isEmpty) {
       this.ui.showEmptyState();
@@ -606,11 +606,9 @@ class UI {
         if (typeof fileManager !== 'undefined' && typeof fileManager.rewriteContentAssets === 'function') {
           fileManager.rewriteContentAssets(container);
         }
-        // 重新注入 heading id（toc 用）
-        const headings = markdownParser.extractHeadings(content);
-        container.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
-          if (headings[i]) el.id = headings[i].id;
-        });
+        // 重新从 DOM 提取标题 id（支持 setext / 重名去重），重建目录
+        const domHeadings = this.collectHeadings();
+        toc.render(domHeadings);
         if (typeof toast !== 'undefined') toast.success('文件加载完成');
       } catch (e) {
         console.error('[Render] 追加失败', e);
@@ -634,7 +632,12 @@ class UI {
         const code = pre.querySelector('code');
         const text = code ? code.innerText : pre.innerText;
         try {
-          await navigator.clipboard.writeText(text);
+          const bridge = window.MdBridge;
+          if (bridge && typeof bridge.copyText === 'function') {
+            bridge.copyText(text);
+          } else {
+            await navigator.clipboard.writeText(text);
+          }
           btn.classList.add('copied');
           btn.innerHTML = `${Icons.check({size:14})}<span class="copy-label">已复制</span>`;
           setTimeout(() => {
@@ -643,11 +646,33 @@ class UI {
           }, 1200);
         } catch (e) {
           console.warn('[Copy] 失败', e);
-          if (typeof toast !== 'undefined') toast.error('复制失败，浏览器拒绝写入剪贴板');
+          if (typeof toast !== 'undefined') toast.error('复制失败，请重试');
           btn.innerHTML = `<span class="copy-label">复制失败</span>`;
         }
       });
     });
+  }
+
+  // 从渲染后的 DOM 提取标题（支持 setext 标题 / 同名标题去重），并写回 id 供目录跳转与位置恢复用
+  collectHeadings() {
+    const container = document.getElementById('content-source');
+    const els = container
+      ? container.querySelectorAll('.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6')
+      : [];
+    const seen = {};
+    const out = [];
+    els.forEach(el => {
+      const text = (el.textContent || '').trim();
+      if (!text) return;
+      const base = Utils.slugify(text) || 'h';
+      let id = base;
+      let n = 2;
+      while (seen[id]) id = `${base}-${n++}`;
+      seen[id] = true;
+      el.id = id;
+      out.push({ level: Number(el.tagName.slice(1)), text, id });
+    });
+    return out;
   }
 
   renderMetadata(fileContent, file) {
@@ -821,6 +846,12 @@ class UI {
     if (progress > 0) {
       pane.scrollTop = (pane.scrollHeight - pane.clientHeight) * (progress / 100);
     }
+  }
+
+  clearSearch() {
+    const input = document.getElementById('search-input');
+    if (input) input.value = '';
+    this.handleSearch('');
   }
 
   handleSearch(query) {

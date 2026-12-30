@@ -34,8 +34,8 @@ class Storage {
         const idx = history.findIndex(h => h.path === key);
         if (idx >= 0)
             history.splice(idx, 1);
-        // 内容超过 200KB 不缓存（避免 localStorage 爆掉）
-        const MAX_CACHE = 200 * 1024;
+        // 内容超过 32KB 不缓存（localStorage 配额有限，缓存太多会把整个 history/workspace 写爆）
+        const MAX_CACHE = 32 * 1024;
         const cacheable = file.content && file.content.length <= MAX_CACHE;
         history.unshift({
             name: file.name,
@@ -49,7 +49,10 @@ class Storage {
         });
         if (history.length > CONFIG.storage.historyLimit)
             history.pop();
-        this.set('history', history);
+        // 写失败（配额满）→ 清掉缓存的正文再写一次，保证 history 至少能存住
+        if (!this.set('history', history)) {
+            this.set('history', history.map(h => ({ ...h, content: null })));
+        }
         return history;
     }
     removeFromHistory(path) {

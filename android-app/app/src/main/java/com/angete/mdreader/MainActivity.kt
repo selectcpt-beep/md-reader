@@ -643,6 +643,21 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        try {
+            webView.evaluateJavascript("(window.__mdHandleBack && window.__mdHandleBack()) ? '1' : '0'") { v ->
+                if (v != "\"1\"" && v != "1") {
+                    @Suppress("DEPRECATION")
+                    super.onBackPressed()
+                }
+            }
+        } catch (e: Exception) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         TtsManager.emit = null
         TtsManager.stop()

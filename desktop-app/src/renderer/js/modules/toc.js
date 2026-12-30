@@ -21,10 +21,20 @@ class TOC {
       </button>
     `).join('');
 
-    container.addEventListener('click', (e) => {
+    // 用 onclick 覆盖式绑定：每次 render 重建列表不会叠加监听器
+    container.onclick = (e) => {
       const btn = e.target.closest('.toc-item');
-      if (btn) this.scrollToHeading(headings[btn.dataset.index].id);
-    });
+      if (!btn) return;
+      const h = this.headings[Number(btn.dataset.index)];
+      if (!h) return;
+      this.scrollToHeading(h.id);
+      // 手机上选完目录自动收起抽屉
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar && sidebar.classList.contains('mobile-open')) {
+        sidebar.classList.remove('mobile-open');
+        document.getElementById('sidebar-overlay')?.classList.remove('visible');
+      }
+    };
   }
 
   scrollToHeading(id) {
@@ -57,7 +67,8 @@ class TOC {
   updateFromScroll(el) {
     if (!this.headings.length) return 0;
 
-    const progress = Math.min(100, Math.round(el.scrollTop / (el.scrollHeight - el.clientHeight) * 100));
+    const span = el.scrollHeight - el.clientHeight;
+    const progress = span > 0 ? Math.min(100, Math.round(el.scrollTop / span * 100)) : 100;
 
     // 一次性 DOM 查询，滚动时调用已节流
     const headings = document.getElementById('content-source').querySelectorAll('h1, h2, h3, h4, h5, h6');

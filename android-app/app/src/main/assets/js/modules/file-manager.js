@@ -379,8 +379,8 @@ class FileManager {
         sortRecursive(root);
         return root;
     }
-    async openFile(index) {
-        const file = this.files[index];
+    async openFile(ref) {
+        const file = typeof ref === 'number' ? this.files[ref] : ref;
         if (!file)
             return;
         // 文件夹文件：按需经 IPC 读取
@@ -404,8 +404,9 @@ class FileManager {
         document.body.classList.add('has-file');
         if (typeof ui !== 'undefined' && ui.tabs)
             ui.tabs.addOrActivateTab(file);
+        if (typeof ui !== 'undefined' && ui.clearSearch)
+            ui.clearSearch();
         const content = markdownParser.removeFrontmatter(file.content || '');
-        const headings = markdownParser.extractHeadings(content);
         const wordCount = markdownParser.countWords(content);
         // 大文件分块渲染
         const LARGE = 200 * 1024;
@@ -419,13 +420,11 @@ class FileManager {
         ui.updateFilename(file.name);
         ui.updateWordCount(wordCount);
         ui.renderMetadata(file.content || '', file);
+        // 标题 id 直接从渲染后的 DOM 提取（setext 标题/同名标题去重），目录与位置恢复都用它
+        const headings = ui.collectHeadings ? ui.collectHeadings() : markdownParser.extractHeadings(content);
         toc.render(headings);
-        // 注入标题 ID
-        const contentSource = document.getElementById('content-source');
-        contentSource?.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((el, i) => {
-            if (headings[i])
-                el.id = headings[i].id;
-        });
+        const startProgress = Math.round(storage.getProgress(file.absPath || file.path) || 0);
+        ui.updateReadProgress(startProgress);
         // 阅读位置精确恢复
         requestAnimationFrame(() => {
             try {
@@ -518,7 +517,7 @@ class FileManager {
                     return;
                 }
             }
-            toast.warn('该文件内容未缓存（>200KB），请重新使用"打开文件"加载。');
+            toast.warn('该文件内容未缓存（文件较大），请重新用"打开文件"加载。');
             return;
         }
         const file = {

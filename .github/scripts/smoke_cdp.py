@@ -152,6 +152,31 @@ def main() -> int:
     print("render info:", json.dumps(info, ensure_ascii=False))
     adb_screencap(f"{out}/03-rendered.png")
 
+    # 3.5 目录/标题 id、手机端阅读样式按钮、目录跳转、搜索高亮与清除
+    toc_info = c.eval(
+        """(() => {
+          const hs = Array.from(document.querySelectorAll('#content-source .markdown-body h1, #content-source .markdown-body h2, #content-source .markdown-body h3'));
+          const ids = hs.map(h => h.id).filter(Boolean);
+          const tocItems = document.querySelectorAll('#toc-list .toc-item').length;
+          const rb = document.getElementById('reading-btn');
+          const rbVisible = !!rb && getComputedStyle(rb.parentElement).display !== 'none';
+          return {headings: hs.length, ids: ids.length, unique: new Set(ids).size, tocItems, rbVisible};
+        })()"""
+    )
+    print("toc/layout info:", json.dumps(toc_info, ensure_ascii=False))
+    c.eval("document.querySelectorAll('#toc-list .toc-item')[3].click()")
+    time.sleep(0.8)
+    jumped = bool(c.eval("document.getElementById('reader-source').scrollTop > 50"))
+    c.eval("ui.handleSearch('测试数据')")
+    time.sleep(0.3)
+    hits = c.eval("document.querySelectorAll('mark.search-hit').length") or 0
+    c.eval("ui.clearSearch()")
+    hits_after = c.eval("document.querySelectorAll('mark.search-hit').length") or 0
+    print("toc jump:", jumped, "search hits:", hits, "after clear:", hits_after)
+    toc_ok = bool(toc_info) and toc_info.get("tocItems", 0) >= 10 and toc_info.get("unique") == toc_info.get("ids") and bool(toc_info.get("rbVisible"))
+    jump_ok = jumped
+    search_ok = hits >= 2 and hits_after == 0
+
     # 4. 朗读控制条 + 桥方法 + 事件回传
     tts_ui = c.eval(
         """(() => {
@@ -257,6 +282,9 @@ def main() -> int:
         and edge_ok
         and sys_ok
         and scroll_start_ok
+        and toc_ok
+        and jump_ok
+        and search_ok
         and upd_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")
