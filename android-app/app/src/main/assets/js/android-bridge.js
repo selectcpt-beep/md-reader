@@ -148,7 +148,13 @@
     },
     restoreBackupZip: function (p) {
       try {
-        return Promise.resolve(parse(window.MdBridge.restoreBackupZip(p)) || { ok: false });
+        var res = parse(window.MdBridge.restoreBackupZip(p)) || { ok: false };
+        if (res && res.ok) {
+          try {
+            if (typeof storage !== 'undefined' && storage.reloadFromNative) storage.reloadFromNative();
+          } catch (e) {}
+        }
+        return Promise.resolve(res);
       } catch (e) {
         return Promise.resolve({ ok: false });
       }
@@ -164,6 +170,9 @@
         toast.success('已导出备份（' + kb + ' KB）');
       } catch (e) {}
     } else if (ev.type === 'imported') {
+      try {
+        if (typeof storage !== 'undefined' && storage.reloadFromNative) storage.reloadFromNative();
+      } catch (e) {}
       try { toast.info('导入完成，正在重新载入…'); } catch (e) {}
       setTimeout(function () { location.reload(); }, 500);
     } else if (ev.type === 'error') {

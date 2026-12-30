@@ -175,6 +175,21 @@ class Storage {
     if (this._positionCache) this.set('positions', this._positionCache);
   }
 
+  /** 原生 state.json 被整份替换（导入备份）后，丢弃内存缓存重新读盘；否则 pagehide 的 flush 会把旧内存写回去把恢复盖掉 */
+  reloadFromNative() {
+    this._progressCache = null;
+    this._positionCache = null;
+    this._mem = null;
+    if (this._native) {
+      // 强制重新探测+读盘
+      this._native = null;
+      this._mem = null;
+      this._load();
+    } else {
+      this._load();
+    }
+  }
+
   /** 删掉一本书（目录 absPath 前缀）对应的进度/位置/历史 */
   purgeBook(bookDir) {
     const prog = this.get('progress', {}) || {};
