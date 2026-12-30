@@ -183,8 +183,9 @@ class MainActivity : Activity() {
                 ?: return JSONObject().put("canceled", true).put("error", "无法读取目录")
             val baseName = sanitizeName(root.name ?: "folder")
             val booksDir = File(filesDir, "books").apply { mkdirs() }
-            var dest = File(booksDir, baseName)
-            if (dest.exists()) dest = File(booksDir, "$baseName-${System.currentTimeMillis()}")
+            val dest = File(booksDir, baseName)
+            // 同名目录重复选择：直接替换旧副本，避免同一本书多份占手机空间
+            if (dest.exists()) dest.deleteRecursively()
             if (!dest.mkdirs()) return JSONObject().put("canceled", true).put("error", "无法写入目录")
             copyDoc(root, dest)
             JSONObject().put("canceled", false).put("folderPath", dest.absolutePath)
@@ -237,6 +238,23 @@ class MainActivity : Activity() {
     private fun saveRecent(arr: JSONArray) {
         try {
             recentFile().writeText(arr.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 清理不在最近列表里的书籍副本（列表上限 10，存储因此有界） */
+    private fun pruneBooks(recent: JSONArray) {
+        try {
+            val keep = HashSet<String>()
+            for (i in 0 until recent.length()) keep.add(recent.optString(i))
+            File(filesDir, "books").listFiles()?.forEach { d ->
+                if (d.isDirectory && d.absolutePath !in keep) {
+                    try {
+                        d.deleteRecursively()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -327,7 +345,34 @@ class MainActivity : Activity() {
                 }
             }
             saveRecent(next)
+            pruneBooks(next)
             return next.toString()
+        }
+
+        /** 删掉所有导入的书籍副本（「清空」时调用，释放手机空间） */
+        @JavascriptInterface
+        fun clearBooks(): String {
+            val recent = loadRecent()
+            for (i in 0 until recent.length()) {
+                val p = recent.optString(i)
+                if (p.isNotEmpty()) {
+                    try {
+                        File(p).deleteRecursively()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            try {
+                File(filesDir, "books").listFiles()?.forEach {
+                    try {
+                        it.deleteRecursively()
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            saveRecent(JSONArray())
+            return "[]"
         }
 
         @JavascriptInterface

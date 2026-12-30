@@ -126,11 +126,25 @@
     empty.appendChild(wrap);
   }
 
+  // 点「清空」时顺手删掉导入的书籍副本（释放手机空间）
+  function hookClear() {
+    var btn = document.getElementById('clear-files-btn');
+    if (!btn || btn.dataset.mdClearHooked) return;
+    btn.dataset.mdClearHooked = '1';
+    btn.addEventListener('click', function () {
+      try {
+        window.MdBridge.clearBooks();
+      } catch (e) {}
+    });
+  }
+
   function initQuickActions() {
     addQuickActions();
+    hookClear();
     try {
       new MutationObserver(function () {
         addQuickActions();
+        hookClear();
       }).observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
   }

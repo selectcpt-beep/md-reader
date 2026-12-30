@@ -51,4 +51,26 @@ if grep -E 'FATAL EXCEPTION|E AndroidRuntime' "$OUT/logcat.txt" | head -20; then
 fi
 echo "no crash in logcat"
 
+echo "=== uninstall cleanliness ==="
+adb shell "run-as $PKG du -sk files 2>/dev/null" || true
+adb shell "run-as $PKG ls files/books 2>/dev/null" || true
+adb uninstall "$PKG" || true
+if adb shell pm list packages | tr -d '\r' | grep -qx "package:$PKG"; then
+  echo "FAIL: package still installed after uninstall"
+  exit 1
+fi
+echo "OK: package uninstalled"
+adb root >/dev/null 2>&1 || true
+sleep 2
+if adb shell "test -e /data/user/0/$PKG && echo exists" 2>/dev/null | tr -d '\r' | grep -qx exists; then
+  echo "FAIL: app private data dir still exists"
+  exit 1
+fi
+echo "OK: app private data dir gone"
+if adb shell "test -e /data/media/0/Android/data/$PKG && echo exists" 2>/dev/null | tr -d '\r' | grep -qx exists; then
+  echo "FAIL: external app dir still exists"
+  exit 1
+fi
+echo "OK: no external leftovers"
+
 exit $RC

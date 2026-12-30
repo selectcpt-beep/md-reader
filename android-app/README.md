@@ -55,6 +55,14 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 `.github/workflows/android.yml`：push 触到 `android-app/**` 或 `.github/scripts/**` 自动跑 —— 构建 APK → ubuntu runner 上起 Android 15 模拟器（KVM）→ 装 APK → CDP 断言（window.api 注入 / SAF 选择器弹出 / 文件树 / 渲染 / 图片 / 朗读条与桥）→ 截图与 logcat 上传 artifacts。需要手动跑：`gh workflow run android.yml --ref <branch>`。
 
+## 存储与卸载（避免占手机空间）
+
+- 应用**只写自己的私有目录** `/data/user/0/com.angete.mdreader/`（`files/books/<书名>/` 书副本、`files/recent-folders.json`、`cache/edge_tts.mp3`）与 WebView 自带的 `app_webview/`；不申请外部存储权限，不往相册/下载目录写东西 → **卸载即随系统一并清空，无残留**。
+- 重复选同名文件夹：直接替换旧副本（不再产生 `name-时间戳` 多份）。
+- 最近列表上限 10，`setRecentFolder` 时把不在列表里的书副本清掉（`pruneBooks`）。
+- 侧栏「清空」按钮：同时调用 `MdBridge.clearBooks()` 删掉所有导入副本，释放空间。
+- CI（`.github/scripts/android-smoke.sh` 末尾）卸载验收：`adb uninstall` 后断言包不存在、`/data/user/0/<pkg>` 已消失、`/data/media/0/Android/data/<pkg>` 不存在。
+
 ## 修改渲染层的流程
 
 1. 改 `desktop-app/src/renderer/...`（若改了 ts，需 `npm ci` 后 `npm run build:renderer`，或手工同步 dist）
