@@ -235,10 +235,19 @@
     } catch (e) {}
   }
 
+  // 首屏静态提示还是桌面版「拖入…」文案，移动端替换掉
+  function fixHintText() {
+    var el = document.getElementById('current-filename');
+    if (el && el.classList.contains('toolbar-hint') && el.textContent.indexOf('拖入') >= 0) {
+      el.textContent = '点击左侧菜单 ☰ 打开文件或文件夹';
+    }
+  }
+
   function initQuickActions() {
     addQuickActions();
     hookClear();
     ensureUpdateBtn();
+    fixHintText();
     if (!upd.started) {
       upd.started = true;
       initStatusBarSync();
@@ -249,6 +258,7 @@
         addQuickActions();
         hookClear();
         ensureUpdateBtn();
+        fixHintText();
       }).observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
   }

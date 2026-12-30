@@ -105,17 +105,22 @@ def main() -> int:
             break
         time.sleep(0.5)
     print("SAF picker shown:", shown, "|", resumed()[:200])
-    time.sleep(1.0)
+    time.sleep(0.8)
+    # 冷启动时桌面/系统会弹 ANR 弹窗盖住界面并吃返回键，先尝试关掉系统弹窗再截图
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
+    time.sleep(0.5)
     adb_screencap(f"{out}/02-saf-picker.png")
-    # 返回键取消选择器，等回到 MD Reader 再继续（模拟器慢时偶尔会有系统弹窗吃掉返回键）
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.0)
-    for _ in range(10):
+    # 回 App：按返回取消选择器；若系统弹窗吃掉了返回键，兜底 am start 把主 Activity 拉回前台（singleTask，不重建）
+    for _ in range(6):
         if "mdreader" in resumed().lower():
             break
         adb("shell", "input", "keyevent", "4")
         time.sleep(1.0)
-    print("back to app:", resumed()[:160])
+    if "mdreader" not in resumed().lower():
+        adb("shell", "am", "start", "-n", "com.angete.mdreader/.MainActivity")
+        time.sleep(2.0)
+    app_back = "mdreader" in resumed().lower()
+    print("back to app:", app_back, resumed()[:160])
 
     # 3. 走读目录/读文件/渲染链路（绕开系统选择器：直接把 pickFolder 结果指到已推进私有目录的测试书）
     book = "/data/user/0/com.angete.mdreader/files/books/test-book"
