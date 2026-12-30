@@ -23,12 +23,16 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # ubuntu runner 自带 Android SDK（ANDROID_HOME=/usr/local/lib/android/sdk，sdkmanager 在 PATH）。
+      # ubuntu runner 自带 Android SDK（/usr/local/lib/android/sdk）但 cmdline-tools 不在 PATH。
       # 不用 android-actions/setup-android@v3：它内部要装已不存在的 "tools" 包会失败。
       - name: Install SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.1" "platform-tools"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "SDK_ROOT=$SDK_ROOT"; ls "$SDK_ROOT/cmdline-tools"
+          SDKMAN=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | head -1)
+          echo "sdkmanager=$SDKMAN"
+          yes | "$SDKMAN" --licenses > /dev/null || true
+          "$SDKMAN" "platforms;android-35" "build-tools;35.0.1" "platform-tools"
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
