@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""通过 WebView 的 CDP 端口在真 Android 模拟器里做冒烟断言。
+
+用法: smoke_cdp.py <cdp_port> <artifacts_dir>
+"""
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+
+import websocket  # websocket-client
+
+
+def adb_screencap(path: str) -> None:
+    p = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
+    with open(path, "wb") as f:
+        f.write(p.stdout)
+
+
+def adb(*args: str) -> str:
+    return subprocess.run(["adb", *args], capture_output=True, text=True).stdout
+
+
+def get_ws_url(port: int) -> str:
+    for _ in range(40):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=3) as r:
+                pages = json.loads(r.read().decode())
+            for p in pages:
+                if p.get("type") == "page" and p.get("webSocketDebuggerUrl"):
+                    return p["webSocketDebuggerUrl"]
+        except Exception:
+            pass
+        time.sleep(1)
+    raise SystemExit("FAIL: no CDP page found")
+
+
+class CDP:
+    def __init__(self, url: str):
+        self.ws = websocket.create_connection(url, timeout=30)
+        self.seq = 0
+
+    def call(self, method: str, **params):
+        self.seq += 1
+        my = self.seq
+        self.ws.send(json.dumps({"id": my, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv())
+            if msg.get("id") == my:
+                if "error" in msg:
+                    raise RuntimeError(f"{method}: {msg['error']}")
+                return msg.get("result", {})
+
+    def eval(self, expr: str):
+        r = self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError("JS exception: " + json.dumps(r["exceptionDetails"], ensure_ascii=False)[:600])
+        return r.get("result", {}).get("value")
+
+
+def main() -> int:
+    port = int(sys.argv[1])
+    out = sys.argv[2].rstrip("/")
+    ws_url = get_ws_url(port)
+    print("CDP:", ws_url)
+    c = CDP(ws_url)
+
+    # 1. 等 window.api（android-bridge.js）就绪
+    for _ in range(20):
+        if c.eval("typeof window.api === 'object' && !!window.api.fs && !!window.api.app"):
+            break
+        time.sleep(1)
+    else:
+        print("FAIL: window.api 未注入（android-bridge.js 没跑或 MdBridge 不存在）")
+        return 1
+    print("OK window.api injected")
+    print("UA:", c.eval("navigator.userAgent"))
+
+    # 2. 真 SAF：点「打开文件夹」应弹出系统目录选择器
+    c.eval("document.getElementById('open-folder-btn').click()")
+    time.sleep(2.5)
+    adb_screencap(f"{out}/02-saf-picker.png")
+    dump = adb("shell", "dumpsys", "window", "windows")
+    focus = "\n".join(
+        l.strip() for l in dump.splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l
+    )
+    print("focus after click:", focus[:300])
+    # 返回键取消选择器
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.5)
+
+    # 3. 走读目录/读文件/渲染链路（绕开系统选择器：直接把 pickFolder 结果指到已推进私有目录的测试书）
+    book = "/data/user/0/com.angete.mdreader/files/books/test-book"
+    c.eval(
+        "window.api.fs.pickFolder = () => Promise.resolve({canceled:false, folderPath: %s})"
+        % json.dumps(book)
+    )
+    c.eval("document.getElementById('open-folder-btn').click()")
+    time.sleep(1.5)
+    files = c.eval("fileManager.files.length")
+    print("fileManager.files:", files)
+
+    c.eval("document.querySelector('#file-tree .file-item').click()")
+    time.sleep(1.5)
+
+    info = c.eval(
+        """(() => {
+          const body = document.querySelector('#content-source .markdown-body');
+          const imgs = Array.from(document.querySelectorAll('#content-source .markdown-body img'));
+          return {
+            hasBody: !!body,
+            h1: body ? body.querySelectorAll('h1').length : 0,
+            h2: body ? body.querySelectorAll('h2').length : 0,
+            textLen: body ? body.innerText.length : 0,
+            imgs: imgs.map(im => ({src: im.getAttribute('src'), complete: im.complete, nw: im.naturalWidth})),
+          };
+        })()"""
+    )
+    print("render info:", json.dumps(info, ensure_ascii=False))
+    adb_screencap(f"{out}/03-rendered.png")
+
+    ok = (
+        isinstance(files, (int, float))
+        and files >= 1
+        and info.get("hasBody")
+        and info.get("h1", 0) >= 1
+        and info.get("textLen", 0) > 50
+        and len(info.get("imgs", [])) >= 1
+        and all(i.get("complete") and i.get("nw", 0) > 0 for i in info["imgs"])
+    )
+    print("RESULT:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

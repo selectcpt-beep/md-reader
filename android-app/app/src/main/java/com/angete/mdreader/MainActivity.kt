@@ -1,0 +1,328 @@
+package com.angete.mdreader
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * MD Reader 安卓薄壳：WebView 复用共享前端（assets/ 下的 renderer 构建产物）。
+ * 原生层只做三件事：SAF 选目录并复制到应用私有目录、暴露 window.api 的桥、后续 TTS 接入。
+ */
+class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_PICK_FOLDER = 1001
+        private const val REQ_FILE_CHOOSER = 1002
+        private const val MAX_RECENT = 10
+        private const val RECENT_FILE = "recent-folders.json"
+    }
+
+    private lateinit var webView: WebView
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        webView = WebView(this)
+        setContentView(webView)
+
+        WebView.setWebContentsDebuggingEnabled(true)
+
+        with(webView.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = true
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+
+        webView.addJavascriptInterface(Bridge(), "MdBridge")
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                v: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                params: FileChooserParams?
+            ): Boolean {
+                pendingFileChooser?.onReceiveValue(null)
+                pendingFileChooser = callback
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                return try {
+                    startActivityForResult(Intent.createChooser(intent, "选择文件"), REQ_FILE_CHOOSER)
+                    true
+                } catch (e: Exception) {
+                    pendingFileChooser = null
+                    callback?.onReceiveValue(null)
+                    false
+                }
+            }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (url.startsWith("file:")) return false
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: Exception) {
+                    }
+                    return true
+                }
+                return true
+            }
+        }
+
+        webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_PICK_FOLDER -> {
+                val treeUri = if (resultCode == RESULT_OK) data?.data else null
+                if (treeUri == null) {
+                    deliverPickFolder(JSONObject().put("canceled", true))
+                } else {
+                    // 复制整棵目录树可能较慢，放后台线程，完成后再回到 UI 线程回调 JS
+                    Thread {
+                        val res = copyTreeToLocal(treeUri)
+                        runOnUiThread { deliverPickFolder(res) }
+                    }.start()
+                }
+            }
+            REQ_FILE_CHOOSER -> {
+                val cb = pendingFileChooser
+                pendingFileChooser = null
+                if (resultCode != RESULT_OK || data == null) {
+                    cb?.onReceiveValue(null)
+                    return
+                }
+                val uris: Array<Uri>? = when {
+                    data.clipData != null -> {
+                        val n = data.clipData!!.itemCount
+                        Array(n) { data.clipData!!.getItemAt(it).uri }
+                    }
+                    data.data != null -> arrayOf(data.data!!)
+                    else -> null
+                }
+                cb?.onReceiveValue(uris)
+            }
+        }
+    }
+
+    private fun deliverPickFolder(result: JSONObject) {
+        val js = "window.__nativePickFolder && window.__nativePickFolder($result)"
+        webView.evaluateJavascript(js, null)
+    }
+
+    /**
+     * SAF 选中的目录整树复制到应用私有目录（files/books/<name>/），之后按普通文件路径走，
+     * 与桌面版共用同一套渲染 / 相对图片解析逻辑。
+     */
+    private fun copyTreeToLocal(treeUri: Uri): JSONObject {
+        return try {
+            val root = DocumentFile.fromTreeUri(this, treeUri)
+                ?: return JSONObject().put("canceled", true).put("error", "无法读取目录")
+            val baseName = sanitizeName(root.name ?: "folder")
+            val booksDir = File(filesDir, "books").apply { mkdirs() }
+            var dest = File(booksDir, baseName)
+            if (dest.exists()) dest = File(booksDir, "$baseName-${System.currentTimeMillis()}")
+            if (!dest.mkdirs()) return JSONObject().put("canceled", true).put("error", "无法写入目录")
+            copyDoc(root, dest)
+            JSONObject().put("canceled", false).put("folderPath", dest.absolutePath)
+        } catch (e: Exception) {
+            JSONObject().put("canceled", true).put("error", e.message ?: "复制失败")
+        }
+    }
+
+    private fun copyDoc(doc: DocumentFile, dest: File) {
+        val children = doc.listFiles()
+        for (child in children) {
+            val name = child.name ?: continue
+            if (name.startsWith(".")) continue
+            val target = File(dest, sanitizeName(name))
+            if (child.isDirectory) {
+                target.mkdirs()
+                copyDoc(child, target)
+            } else if (child.isFile) {
+                try {
+                    contentResolver.openInputStream(child.uri)?.use { input ->
+                        FileOutputStream(target).use { out -> input.copyTo(out) }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun sanitizeName(name: String): String {
+        val cleaned = name.replace('/', '_').replace('\\', '_').trim()
+        return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "_" else cleaned
+    }
+
+    private fun isPreviewable(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.endsWith(".md") || lower.endsWith(".markdown") || lower.endsWith(".txt")
+    }
+
+    private fun recentFile(): File = File(filesDir, RECENT_FILE)
+
+    private fun loadRecent(): JSONArray {
+        return try {
+            val f = recentFile()
+            if (!f.exists()) JSONArray() else JSONArray(f.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
+            JSONArray()
+        }
+    }
+
+    private fun saveRecent(arr: JSONArray) {
+        try {
+            recentFile().writeText(arr.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 暴露给 JS 的 window.MdBridge */
+    inner class Bridge {
+
+        @JavascriptInterface
+        fun pickFolder() {
+            runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                try {
+                    startActivityForResult(intent, REQ_PICK_FOLDER)
+                } catch (e: Exception) {
+                    deliverPickFolder(JSONObject().put("canceled", true).put("error", e.message ?: "无法打开选择器"))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun readDir(path: String): String {
+            val nodes = JSONArray()
+            try {
+                val dir = File(path)
+                if (dir.isDirectory) {
+                    val entries = dir.listFiles() ?: emptyArray()
+                    entries.filter { !it.name.startsWith(".") }
+                        .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                        .forEach { f ->
+                            nodes.put(
+                                JSONObject().apply {
+                                    put("id", f.absolutePath)
+                                    put("absPath", f.absolutePath)
+                                    put("relPath", f.name)
+                                    put("name", f.name)
+                                    put("isDir", f.isDirectory)
+                                    put("size", if (f.isFile) f.length() else 0)
+                                    put("mtimeMs", f.lastModified())
+                                    put("previewable", f.isFile && isPreviewable(f.name))
+                                }
+                            )
+                        }
+                }
+            } catch (_: Exception) {
+            }
+            return JSONObject().put("nodes", nodes).toString()
+        }
+
+        @JavascriptInterface
+        fun readFile(path: String): String {
+            return try {
+                val f = File(path)
+                JSONObject()
+                    .put("content", f.readText(Charsets.UTF_8))
+                    .put("size", f.length())
+                    .put("mtimeMs", f.lastModified())
+                    .toString()
+            } catch (e: Exception) {
+                JSONObject().put("error", e.message ?: "read failed").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun readAppAsset(relPath: String): String {
+            return try {
+                assets.open(relPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (e: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun getRecentFolders(): String = loadRecent().toString()
+
+        @JavascriptInterface
+        fun setRecentFolder(folderPath: String): String {
+            val cur = loadRecent()
+            val next = JSONArray()
+            next.put(folderPath)
+            var count = 1
+            for (i in 0 until cur.length()) {
+                val p = cur.optString(i)
+                if (p.isNotEmpty() && p != folderPath && count < MAX_RECENT) {
+                    next.put(p)
+                    count++
+                }
+            }
+            saveRecent(next)
+            return next.toString()
+        }
+
+        @JavascriptInterface
+        fun openExternal(url: String) {
+            if (!url.startsWith("https://")) return
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getVersion(): String {
+            return try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "0.1.0"
+            } catch (_: Exception) {
+                "0.1.0"
+            }
+        }
+
+        @JavascriptInterface
+        fun showInFolder(path: String) {
+            // Android 无「在文件夹中显示」等价交互，忽略
+        }
+
+        @JavascriptInterface
+        fun quit() {
+            runOnUiThread { finish() }
+        }
+    }
+}

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# 云模拟器冒烟：装 APK → 启动 → WebView CDP 断言（桥接 / 文件树 / 渲染 / 图片）→ 截图 + logcat 检查
+set -uo pipefail
+
+OUT=artifacts
+mkdir -p "$OUT"
+APK=android-app/app/build/outputs/apk/debug/app-debug.apk
+PKG=com.angete.mdreader
+ACT=$PKG/.MainActivity
+
+echo "=== adb devices ==="
+adb devices
+
+echo "=== install ==="
+adb install -r "$APK" || exit 1
+adb shell pm clear "$PKG" || true
+
+echo "=== push test book into app private storage ==="
+adb push .github/test-book /data/local/tmp/test-book
+adb shell "run-as $PKG mkdir -p files/books"
+adb shell "run-as $PKG cp -r /data/local/tmp/test-book files/books/test-book"
+adb shell "run-as $PKG ls -la files/books/test-book"
+
+echo "=== launch ==="
+adb shell am start -W -n "$ACT"
+sleep 5
+adb exec-out screencap -p > "$OUT/01-launch.png"
+
+echo "=== find webview devtools socket ==="
+SOCK=$(adb shell cat /proc/net/unix | grep -o 'webview_devtools_remote_[0-9]*' | head -1 | tr -d '\r')
+echo "socket: $SOCK"
+if [ -z "$SOCK" ]; then
+  echo "FAIL: no webview devtools socket (WebView 没起来？)"
+  adb logcat -d > "$OUT/logcat.txt"
+  exit 1
+fi
+adb forward tcp:9223 "localabstract:$SOCK"
+
+python3 -m pip install -q --disable-pip-version-check websocket-client
+python3 .github/scripts/smoke_cdp.py 9223 "$OUT"
+RC=$?
+echo "smoke_cdp exit: $RC"
+
+echo "=== logcat crash check ==="
+adb logcat -d > "$OUT/logcat.txt"
+if grep -E 'FATAL EXCEPTION|E AndroidRuntime' "$OUT/logcat.txt" | head -20; then
+  echo "FAIL: crash found in logcat"
+  exit 1
+fi
+echo "no crash in logcat"
+
+exit $RC

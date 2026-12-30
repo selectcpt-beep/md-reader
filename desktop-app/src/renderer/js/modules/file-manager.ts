@@ -597,8 +597,9 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     });
   }
 
-  // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）
+  // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）；保留 POSIX 前导斜杠
   private resolveAbs(baseDir: string, rel: string): string {
+    const prefix = baseDir.startsWith('/') ? '/' : '';
     const segs = [...baseDir.split('/'), ...rel.split('/')];
     const out: string[] = [];
     for (const s of segs) {
@@ -606,7 +607,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
       if (s === '..') { out.pop(); continue; }
       out.push(s);
     }
-    return out.join('/');
+    return prefix + out.join('/');
   }
 }
 
