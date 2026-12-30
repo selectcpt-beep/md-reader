@@ -218,22 +218,36 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 打开连接并手动跟随 301/302/303/307/308（HEAD 在某些实现里不自动跟） */
+    private fun openConn(urlStr: String, method: String): HttpURLConnection {
+        var target = URL(urlStr)
+        var hops = 0
+        while (true) {
+            val c = target.openConnection() as HttpURLConnection
+            c.requestMethod = method
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.setRequestProperty("User-Agent", "MDReader-Android")
+            val code = c.responseCode
+            if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hops < 5) {
+                val loc = c.getHeaderField("Location")
+                c.disconnect()
+                if (loc.isNullOrEmpty()) throw RuntimeException("HTTP $code 无 Location")
+                target = URL(loc)
+                hops++
+                continue
+            }
+            return c
+        }
+    }
+
     private fun checkUpdateAsync() {
         Thread {
+            var debug = ""
             try {
-                val conn = (URL(UPDATE_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "HEAD"
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    setRequestProperty("User-Agent", "MDReader-Android")
-                }
+                val conn = openConn(UPDATE_URL, "HEAD")
                 val code = conn.responseCode
-                if (code != 200) {
-                    conn.disconnect()
-                    emitUpdate("none")
-                    return@Thread
-                }
                 val lm = conn.getHeaderField("Last-Modified")
                 val size = conn.contentLengthLong
                 conn.disconnect()
@@ -243,16 +257,21 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     0L
                 }
-                if (remoteTime > installedTime + 30_000L && size > 50_000L) {
+                debug = "code=$code size=$size lm=$lm remote=$remoteTime inst=$installedTime"
+                Log.i("MdUpdate", debug)
+                if (code == 200 && remoteTime > installedTime + 30_000L && size > 50_000L) {
                     emitUpdate("available") {
                         it.put("url", UPDATE_URL)
                         it.put("size", size)
                     }
                 } else {
-                    emitUpdate("none")
+                    emitUpdate("none") { it.put("debug", debug) }
                 }
             } catch (e: Exception) {
-                emitUpdate("error") { it.put("message", e.message ?: "网络错误") }
+                emitUpdate("error") {
+                    it.put("message", e.message ?: "网络错误")
+                    it.put("debug", debug)
+                }
             }
         }.start()
     }
@@ -262,12 +281,7 @@ class MainActivity : Activity() {
         emitUpdate("downloading")
         Thread {
             try {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 60000
-                    setRequestProperty("User-Agent", "MDReader-Android")
-                }
+                val conn = openConn(url, "GET")
                 if (conn.responseCode != 200) throw RuntimeException("下载失败 HTTP ${conn.responseCode}")
                 val apk = File(cacheDir, "update.apk")
                 conn.inputStream.use { input -> apk.outputStream().use { out -> input.copyTo(out) } }

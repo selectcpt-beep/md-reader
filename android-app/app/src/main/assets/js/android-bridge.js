@@ -184,7 +184,7 @@
       setUpdateBtn('已是最新');
       if (upd.manual) {
         try {
-          toast.info('已是最新版本');
+          toast.info('已是最新 ' + (ev.debug || ''));
         } catch (e) {}
       }
     } else if (ev.type === 'downloading') {
@@ -200,7 +200,7 @@
       setUpdateBtn(upd.latest ? '更新到新版' : '检查更新');
       if (upd.manual) {
         try {
-          toast.error(ev.message || '检查更新失败');
+          toast.error((ev.message || '检查更新失败') + (ev.debug ? ' ' + ev.debug : ''));
         } catch (e) {}
       }
     }
