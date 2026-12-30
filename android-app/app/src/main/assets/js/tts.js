@@ -274,6 +274,10 @@
     st.paused = false;
     var texts = [];
     for (var i = start; i < chunks.length; i++) texts.push(chunks[i].text);
+    // 调试/测试用：起点偏移（CI 冒烟断言「从当前位置起读」）
+    try {
+      window.__ttsDebug = { offset: start, total: chunks.length, first: texts[0] || '' };
+    } catch (e) {}
     try {
       window.MdBridge.ttsSetRate(st.rate);
       window.MdBridge.ttsStart(st.engine, st.rate, JSON.stringify(texts));

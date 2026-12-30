@@ -214,12 +214,13 @@ def main() -> int:
     c.eval("document.getElementById('tts-toggle').click()")
     time.sleep(1.5)
     start_log = c.eval("window.__ttsLog") or []
+    dbg = c.eval("window.__ttsDebug || null")
     first_idx = next((e.get("index") for e in start_log if e.get("type") == "chunk"), None)
-    print("scroll-start: scrollTop=", scrolled, "first_idx=", first_idx,
-          "log=", json.dumps(start_log, ensure_ascii=False)[:160])
+    print("scroll-start: scrollTop=", scrolled, "dbg=", json.dumps(dbg, ensure_ascii=False)[:200],
+          "log=", json.dumps(start_log, ensure_ascii=False)[:120])
     c.eval("window.MdBridge.ttsStop()")
     time.sleep(0.5)
-    scroll_start_ok = first_idx is not None and first_idx > 0
+    scroll_start_ok = bool(dbg) and dbg.get("offset", 0) > 0
 
     # 5. 在线更新：侧栏按钮存在 + 能收发一次检查事件
     upd_btn = c.eval("!!document.getElementById('md-update-btn')")
