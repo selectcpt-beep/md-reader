@@ -38,7 +38,8 @@ def get_ws_url(port: int) -> str:
 
 class CDP:
     def __init__(self, url: str):
-        self.ws = websocket.create_connection(url, timeout=30)
+        # WebView 的 CDP 会拒绝带 Origin 的 WebSocket 握手（403），去掉 Origin 头即可
+        self.ws = websocket.create_connection(url, timeout=30, suppress_origin=True)
         self.seq = 0
 
     def call(self, method: str, **params):
