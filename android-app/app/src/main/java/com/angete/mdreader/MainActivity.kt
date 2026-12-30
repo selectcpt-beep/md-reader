@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
@@ -14,6 +15,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
@@ -49,7 +51,17 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
-        setContentView(webView)
+        // WebView 自身不吃 padding（内容仍铺满整个 view），所以套一层 FrameLayout，
+        // 把系统栏/输入法留白加到容器上
+        val root = FrameLayout(this)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
 
         WebView.setWebContentsDebuggingEnabled(true)
 
@@ -82,11 +94,12 @@ class MainActivity : Activity() {
         // Android 15（targetSdk 35）强制 edge-to-edge：不加内边距的话页面顶部会钻到系统状态栏底下
         // （菜单按钮点不到），底部被手势导航条盖住。这里按系统栏 + 输入法 insets 给 WebView 留白。
         if (Build.VERSION.SDK_INT >= 30) {
-            webView.setOnApplyWindowInsetsListener { v, insets ->
+            root.setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
                 )
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                Log.i("MdInsets", "insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
                 insets
             }
             try {
