@@ -268,6 +268,33 @@ def main() -> int:
     upd_ok = bool(upd_btn) and len(upd_log) >= 1 and upd_log[0].get("type") in ("available", "none")
     print("update checks:", bool(upd_btn), upd_ok)
 
+    # 6. 重启恢复：reload 后应自动恢复文件清单并重新打开上次那篇
+    c.call("Page.reload")
+    time.sleep(3)
+    restored, reopened = 0, False
+    for _ in range(15):
+        try:
+            restored = c.eval("(typeof fileManager !== 'undefined' && fileManager.files.length) || 0") or 0
+            reopened = bool(c.eval("!!document.querySelector('#content-source .markdown-body')"))
+        except Exception:
+            restored, reopened = 0, False
+        if restored and reopened:
+            break
+        time.sleep(1)
+    print("restore after reload: files=", restored, "opened=", reopened)
+    restore_ok = bool(restored) and reopened
+
+    # 7. 编辑保存：进编辑 → 改内容 → 保存 → 重新渲染 + 落盘
+    c.eval("ui.enterEdit()")
+    ed_ok = bool(c.eval("!!document.getElementById('md-editor')"))
+    c.eval("document.getElementById('md-editor').value += '\\n\\n编辑测试标记XYZ\\n'")
+    c.eval("ui.saveEdit()")
+    time.sleep(0.8)
+    edit_rendered = bool(c.eval("(document.querySelector('#content-source .markdown-body')?.innerText || '').includes('编辑测试标记XYZ')"))
+    edit_disk = bool(c.eval("window.api.fs.readFile(fileManager.currentFile.absPath).then(r => (r.content || '').includes('编辑测试标记XYZ'))"))
+    print("edit: editor=", ed_ok, "rendered=", edit_rendered, "disk=", edit_disk)
+    edit_ok = ed_ok and edit_rendered and edit_disk
+
     ok = (
         shown
         and layout_ok
@@ -286,6 +313,8 @@ def main() -> int:
         and jump_ok
         and search_ok
         and upd_ok
+        and restore_ok
+        and edit_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1

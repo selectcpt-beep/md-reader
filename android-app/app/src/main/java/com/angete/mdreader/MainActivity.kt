@@ -163,9 +163,24 @@ class MainActivity : Activity() {
                 if (treeUri == null) {
                     deliverPickFolder(JSONObject().put("canceled", true))
                 } else {
+                    // 长期授权：编辑保存时写回原文件夹
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            treeUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {
+                        try {
+                            contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        } catch (_: Exception) {
+                        }
+                    }
                     // 复制整棵目录树可能较慢，放后台线程，完成后再回到 UI 线程回调 JS
                     Thread {
                         val res = copyTreeToLocal(treeUri)
+                        if (!res.optBoolean("canceled", true)) {
+                            saveBookUri(res.optString("folderPath"), treeUri)
+                        }
                         runOnUiThread { deliverPickFolder(res) }
                     }.start()
                 }
@@ -386,6 +401,28 @@ class MainActivity : Activity() {
 
     private fun recentFile(): File = File(filesDir, RECENT_FILE)
 
+    // 书本副本目录 → SAF 原始目录 treeUri 的映射（编辑保存写回原文件夹用）
+    private fun bookUriFile(): File = File(filesDir, "book_uris.json")
+
+    private fun loadBookUris(): JSONObject {
+        return try {
+            val f = bookUriFile()
+            if (f.exists()) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
+    private fun saveBookUri(bookDir: String, uri: Uri) {
+        try {
+            if (bookDir.isEmpty()) return
+            val o = loadBookUris()
+            o.put(bookDir, uri.toString())
+            bookUriFile().writeText(o.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun loadRecent(): JSONArray {
         return try {
             val f = recentFile()
@@ -426,7 +463,11 @@ class MainActivity : Activity() {
         fun pickFolder() {
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    )
                 }
                 try {
                     startActivityForResult(intent, REQ_PICK_FOLDER)
@@ -476,6 +517,44 @@ class MainActivity : Activity() {
                     .toString()
             } catch (e: Exception) {
                 JSONObject().put("error", e.message ?: "read failed").toString()
+            }
+        }
+
+        /** 写文件：只允许写 App 私有 books 目录；并尝试经 SAF 写回原文件夹 */
+        @JavascriptInterface
+        fun writeFile(path: String, content: String): String {
+            val booksRoot = File(filesDir, "books").absolutePath
+            if (!path.startsWith("$booksRoot/")) {
+                return JSONObject().put("ok", false).put("error", "路径不允许").toString()
+            }
+            return try {
+                val f = File(path)
+                f.writeText(content, Charsets.UTF_8)
+                var synced = false
+                try {
+                    val rel = path.substring(booksRoot.length + 1) // <book>/<子路径>
+                    val bookName = rel.substringBefore('/')
+                    val inside = rel.substringAfter('/', "")
+                    val uriStr = loadBookUris().optString("$booksRoot/$bookName", "")
+                    if (uriStr.isNotEmpty() && inside.isNotEmpty()) {
+                        var node: DocumentFile? = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(uriStr))
+                        for (seg in inside.split('/')) {
+                            node = node?.findFile(seg)
+                            if (node == null) break
+                        }
+                        val target = node
+                        if (target != null && target.isFile) {
+                            contentResolver.openOutputStream(target.uri, "wt")?.use { os ->
+                                os.write(content.toByteArray(Charsets.UTF_8))
+                            }
+                            synced = true
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                JSONObject().put("ok", true).put("synced", synced).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("error", e.message ?: "写入失败").toString()
             }
         }
 

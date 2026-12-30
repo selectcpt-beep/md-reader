@@ -182,21 +182,40 @@
     return chunks;
   }
 
-  // 从当前屏幕位置开始读（取视口顶部第一块可见内容，不再回退到本章标题——长章节里那样等于从头读）
+  // 朗读起点：从当前屏幕最上方那块可见内容起读
+  // 不依赖 .toolbar 位置（窗口整体滚动时 toolbar 会滚出视口，拿它的 bottom 当基准会偏到前面去）
   function findStartIndex(blocks, chunks) {
-    var tb = document.querySelector('.toolbar');
-    var limit = tb ? tb.getBoundingClientRect().bottom + 6 : 70;
-    var curBlock = 0;
+    function firstChunkOf(el) {
+      for (var k = 0; k < chunks.length; k++) {
+        if (chunks[k].el === el) return k;
+      }
+      return -1;
+    }
+    var pane = document.getElementById('reader-source');
+    var top = 0;
+    if (pane) {
+      var pr = pane.getBoundingClientRect();
+      top = Math.max(pr.top, 0);
+    }
+    var vh = window.innerHeight || 600;
+    // 1) 取阅读区顶部往下一点的位置，看那儿是什么元素，再往上找到所属段落
+    var probeY = Math.min(top + 24, Math.max(8, vh - 40));
+    var probeX = Math.round((window.innerWidth || 400) / 2);
+    var hit = document.elementFromPoint ? document.elementFromPoint(probeX, probeY) : null;
+    var el = hit;
+    while (el && el !== document.body) {
+      var k = firstChunkOf(el);
+      if (k >= 0) return k;
+      el = el.parentElement;
+    }
+    // 2) 兜底：视口顶部第一块可见内容
+    var limit = top + 6;
     for (var i = 0; i < blocks.length; i++) {
       var r = blocks[i].el.getBoundingClientRect();
       if (r.bottom > limit) {
-        curBlock = i;
-        break;
+        var kk = firstChunkOf(blocks[i].el);
+        if (kk >= 0) return kk;
       }
-    }
-    var el = blocks[curBlock].el;
-    for (var k = 0; k < chunks.length; k++) {
-      if (chunks[k].el === el) return k;
     }
     return 0;
   }

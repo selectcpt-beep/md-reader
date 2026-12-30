@@ -47,6 +47,14 @@
       readFile: function (absPath) {
         return Promise.resolve(parse(window.MdBridge.readFile(absPath)) || { content: '', size: 0 });
       },
+      writeFile: function (absPath, content) {
+        try {
+          var res = parse(window.MdBridge.writeFile(absPath, content));
+          return Promise.resolve(res || { ok: false, error: '写入失败' });
+        } catch (e) {
+          return Promise.resolve({ ok: false, error: '写入失败' });
+        }
+      },
       watch: function () {
         return Promise.resolve({ watchId: 0 });
       },

@@ -37,6 +37,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   fileManager.renderHistory();
 
+  // 重启后自动恢复上次的文件清单与上次读的那篇（手机端不用每次重选文件夹）
+  void fileManager.restoreLastWorkspace();
+
   // 系统文件关联 / 二次实例传递的文件（S5）
   window.api.app.onOpenFile((filePath) => {
     document.body.classList.remove('is-empty');

@@ -274,6 +274,16 @@ class UI {
       el.addEventListener('click', () => shortcutsModal.classList.add('hidden'));
     });
 
+    // 编辑按钮：有写入能力的平台才显示（桌面版 preload 暂无 writeFile 时自动隐藏）
+    const editBtn = document.getElementById('edit-btn');
+    if (editBtn) {
+      const canSave = Boolean(window.api && window.api.fs && typeof window.api.fs.writeFile === 'function');
+      if (!canSave) editBtn.classList.add('hidden');
+      editBtn.addEventListener('click', () => {
+        if (this._editing) { void this.saveEdit(); } else { this.enterEdit(); }
+      });
+    }
+
     // 侧边栏/元数据
     document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
     document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
@@ -854,7 +864,65 @@ class UI {
     this.handleSearch('');
   }
 
+  // ===== 编辑（Markdown 源码）=====
+  resetEditing() {
+    if (!this._editing) return;
+    this._editing = false;
+    document.body.classList.remove('editing');
+  }
+
+  enterEdit() {
+    const f = fileManager.currentFile;
+    if (!f) return;
+    const api = window.api;
+    if (!f.absPath || !api || !api.fs || typeof api.fs.writeFile !== 'function') {
+      toast.warn('当前文件不支持编辑保存');
+      return;
+    }
+    const container = document.getElementById('content-source');
+    if (!container) return;
+    this._editing = true;
+    document.body.classList.add('editing');
+    container.innerHTML = `
+      <div class="edit-bar">
+        <span class="edit-hint">编辑：${Utils.escapeHtml(f.name)}</span>
+        <button id="edit-cancel" class="btn btn-secondary">取消</button>
+        <button id="edit-save" class="btn btn-primary">保存</button>
+      </div>
+      <textarea id="md-editor" class="md-editor" spellcheck="false"></textarea>`;
+    const ta = document.getElementById('md-editor');
+    ta.value = f.content || '';
+    document.getElementById('edit-cancel').addEventListener('click', () => this.exitEdit());
+    document.getElementById('edit-save').addEventListener('click', () => { void this.saveEdit(); });
+    ta.focus();
+  }
+
+  async saveEdit() {
+    const f = fileManager.currentFile;
+    const ta = document.getElementById('md-editor');
+    if (!f || !ta) return;
+    const text = ta.value;
+    if (text === (f.content || '')) { this.exitEdit(); return; }
+    try {
+      const res = await window.api.fs.writeFile(f.absPath, text);
+      if (!res || res.ok === false) throw new Error((res && res.error) || '写入失败');
+      f.content = text;
+      f.size = text.length;
+      toast.success(res.synced === false ? '已保存（App 内副本）' : '已保存');
+      this.exitEdit();
+    } catch (e) {
+      toast.error('保存失败：' + (e.message || e));
+    }
+  }
+
+  exitEdit() {
+    this.resetEditing();
+    const f = fileManager.currentFile;
+    if (f) void fileManager.openFile(f);
+  }
+
   handleSearch(query) {
+    if (this._editing) return;
     const container = document.getElementById('content-source');
     const countEl = document.getElementById('search-count');
     if (!container) return;

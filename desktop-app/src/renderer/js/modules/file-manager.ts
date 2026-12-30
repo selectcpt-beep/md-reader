@@ -117,7 +117,10 @@ class FileManager {
   }
 
   private _saveWorkspace(files: LocalFile[]): void {
-    if (!files.length) return;
+    if (!files.length) {
+      storage.set('workspace_files', []);
+      return;
+    }
     const first = files[0];
     const parts = (first.path || first.name).split('/').filter(Boolean);
     const rootName = parts.length > 1 ? parts[0] : '(单文件)';
@@ -127,6 +130,61 @@ class FileManager {
       paths: files.slice(0, 200).map((f) => f.path),
       openedAt: Date.now(),
     });
+    // 文件清单落盘：重启后自动恢复（手机端不用每次重新选文件夹）
+    storage.set(
+      'workspace_files',
+      files.slice(0, 500).map((f) => ({
+        name: f.name,
+        path: f.path,
+        absPath: f.absPath || null,
+        size: f.size,
+        lastOpened: f.lastOpened || 0,
+      }))
+    );
+  }
+
+  /** 重启后恢复上次的文件清单并打开上次那篇（文件还在磁盘上才恢复，否则清空） */
+  async restoreLastWorkspace(): Promise<void> {
+    if (this.files.length) return;
+    const saved = storage.get('workspace_files', null);
+    if (!Array.isArray(saved) || !saved.length) return;
+    const files: LocalFile[] = saved
+      .filter((f: any) => f && f.absPath)
+      .map((f: any) => ({
+        name: f.name || String(f.path || '').split('/').pop() || String(f.absPath).split('/').pop() || '未命名',
+        path: f.path || f.name || String(f.absPath).split('/').pop() || '',
+        absPath: f.absPath,
+        size: f.size || 0,
+        content: null,
+        readProgress: storage.getProgress(f.absPath),
+        lastOpened: f.lastOpened || 0,
+      }));
+    if (!files.length) return;
+    // 先确认副本还在（被清掉/系统清了缓存就不恢复这一摊）
+    try {
+      await window.api.fs.readFile(files[0].absPath as string);
+    } catch (e) {
+      this.files = [];
+      storage.set('workspace_files', []);
+      this.renderFileTree();
+      return;
+    }
+    this.files = files;
+    this.rootPath = (files[0].absPath as string).replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+    this.renderFileTree();
+    const lastKey = storage.get('last_file', null);
+    let target = files.find((f) => (f.absPath || f.path) === lastKey) || null;
+    if (!target) {
+      const sorted = [...files].sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0));
+      target = sorted[0] || null;
+    }
+    if (target) {
+      try {
+        await this.openFile(target);
+      } catch (err) {
+        console.warn('[restoreLastWorkspace] 打开失败', err);
+      }
+    }
   }
 
   renderFileTree(): void {
@@ -262,6 +320,8 @@ class FileManager {
     document.body.classList.remove('has-file');
     document.body.classList.add('is-empty');
     storage.set('last_workspace', null);
+    storage.set('workspace_files', []);
+    storage.set('last_file', null);
     this.renderFileTree();
   }
 
@@ -388,6 +448,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
   async openFile(ref: number | LocalFile): Promise<LocalFile | undefined> {
     const file = typeof ref === 'number' ? this.files[ref] : ref;
     if (!file) return;
+    if (typeof ui !== 'undefined' && ui.resetEditing) ui.resetEditing();
 
     // 文件夹文件：按需经 IPC 读取
     if (file.content == null) {
@@ -440,6 +501,7 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     });
 
     storage.addToHistory(file);
+    storage.set('last_file', file.absPath || file.path);
     this.renderHistory();
     this.renderFileTree();
 
