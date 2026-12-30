@@ -16,7 +16,15 @@
     if (pickFolderResolver) {
       var resolve = pickFolderResolver;
       pickFolderResolver = null;
-      resolve(res || { canceled: true });
+      res = res || { canceled: true };
+      if (res.error) {
+        try {
+          toast.error('打开选择器失败：' + res.error);
+        } catch (e) {
+          console.warn('[Bridge]', res.error);
+        }
+      }
+      resolve(res);
     }
   };
 
@@ -90,4 +98,46 @@
       },
     },
   };
+
+  // 手机端空状态加两个直达按钮（侧边栏里的「打开文件夹/打开文件」藏在抽屉里，不好找）
+  function addQuickActions() {
+    if (!window.matchMedia || !window.matchMedia('(max-width: 640px)').matches) return;
+    var empty = document.querySelector('.empty-state');
+    if (!empty || empty.querySelector('.md-quick-actions')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'md-quick-actions';
+    wrap.style.cssText = 'display:flex;gap:10px;margin-top:16px;justify-content:center;';
+    var b1 = document.createElement('button');
+    b1.className = 'btn btn-primary';
+    b1.textContent = '打开文件夹';
+    b1.addEventListener('click', function () {
+      var b = document.getElementById('open-folder-btn');
+      if (b) b.click();
+    });
+    var b2 = document.createElement('button');
+    b2.className = 'btn btn-secondary';
+    b2.textContent = '打开文件';
+    b2.addEventListener('click', function () {
+      var b = document.getElementById('open-file-btn');
+      if (b) b.click();
+    });
+    wrap.appendChild(b1);
+    wrap.appendChild(b2);
+    empty.appendChild(wrap);
+  }
+
+  function initQuickActions() {
+    addQuickActions();
+    try {
+      new MutationObserver(function () {
+        addQuickActions();
+      }).observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initQuickActions);
+  } else {
+    initQuickActions();
+  }
 })();

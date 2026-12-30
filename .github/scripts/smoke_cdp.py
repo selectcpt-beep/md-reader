@@ -78,6 +78,18 @@ def main() -> int:
     print("OK window.api injected")
     print("UA:", c.eval("navigator.userAgent"))
 
+    # 1.5 布局：Android 15 edge-to-edge 下工具栏不能被状态栏盖住（toolbar.top > 0）
+    layout = c.eval(
+        """(() => {
+          const tb = document.querySelector('.toolbar');
+          const r = tb ? tb.getBoundingClientRect() : null;
+          return {innerH: window.innerHeight, innerW: window.innerWidth,
+                  toolbarTop: r ? Math.round(r.top) : -1, dpr: window.devicePixelRatio};
+        })()"""
+    )
+    print("layout:", json.dumps(layout))
+    layout_ok = (layout or {}).get("toolbarTop", -1) >= 16
+
     def resumed():
         out = adb("shell", "dumpsys", "activity", "activities")
         for line in out.splitlines():
@@ -182,6 +194,7 @@ def main() -> int:
 
     ok = (
         shown
+        and layout_ok
         and isinstance(files, (int, float))
         and files >= 1
         and info.get("hasBody")
