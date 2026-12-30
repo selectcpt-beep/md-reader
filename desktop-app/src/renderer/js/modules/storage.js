@@ -71,15 +71,8 @@ class Storage {
   setProgress(path, value) {
     if (!this._progressCache) this._progressCache = this.get('progress', {});
     this._progressCache[path] = value;
-    // 延迟写入，避免频繁刷新
-    this._pendingProgress = true;
-    clearTimeout(this._progressTimer);
-    this._progressTimer = setTimeout(() => {
-      if (this._pendingProgress) {
-        this.set('progress', this._progressCache);
-        this._pendingProgress = false;
-      }
-    }, 2000);
+    // 立刻落盘：延迟写会在「看完就杀 App」时丢进度
+    this.set('progress', this._progressCache);
   }
 
   getPosition(path) {
@@ -90,10 +83,13 @@ class Storage {
   setPosition(path, pos) {
     if (!this._positionCache) this._positionCache = this.get('positions', {});
     this._positionCache[path] = pos;
-    clearTimeout(this._positionTimer);
-    this._positionTimer = setTimeout(() => {
-      this.set('positions', this._positionCache);
-    }, 1500);
+    this.set('positions', this._positionCache);
+  }
+
+  /** 把内存里的进度/位置缓存立刻写盘（退到后台时调用） */
+  flush() {
+    if (this._progressCache) this.set('progress', this._progressCache);
+    if (this._positionCache) this.set('positions', this._positionCache);
   }
 }
 

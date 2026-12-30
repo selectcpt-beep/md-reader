@@ -223,6 +223,13 @@
     }, 2500);
   }
 
+  // 原生 onStop 时调用：把阅读进度/位置立刻写盘
+  window.__mdFlushState = function () {
+    try {
+      if (typeof storage !== 'undefined' && storage.flush) storage.flush();
+    } catch (e) {}
+  };
+
   // 系统返回键：先关浮层（抽屉/面板/弹层），都没开才退出 App；返回 true 表示已处理
   window.__mdHandleBack = function () {
     var sidebar = document.getElementById('sidebar');

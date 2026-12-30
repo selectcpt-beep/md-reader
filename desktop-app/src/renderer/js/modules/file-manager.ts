@@ -491,13 +491,18 @@ _buildTree(files: LocalFile[]): { type: string; name: string; path: string; chil
     const startProgress = Math.round(storage.getProgress(file.absPath || file.path) || 0);
     ui.updateReadProgress(startProgress);
 
-    // 阅读位置精确恢复
-    requestAnimationFrame(() => {
+    // 阅读位置精确恢复（布局稳定后再校；图片/字体加载会推移内容）
+    const restorePos = () => {
       try {
         ui.restorePosition(file);
       } catch (err) {
         console.warn('[restorePosition] 失败', err);
       }
+    };
+    requestAnimationFrame(() => {
+      restorePos();
+      requestAnimationFrame(restorePos);
+      setTimeout(restorePos, 300);
     });
 
     storage.addToHistory(file);

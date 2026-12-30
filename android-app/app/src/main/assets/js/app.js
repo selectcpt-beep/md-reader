@@ -31,6 +31,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>
   `;
     fileManager.renderHistory();
+    // 退到后台/被系统回收前，把进度与阅读位置立刻写盘（之前延迟写，杀 App 就丢）
+    const flushState = () => {
+        try {
+            storage.flush();
+        }
+        catch (e) { /* 忽略 */ }
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden')
+            flushState();
+    });
+    window.addEventListener('pagehide', flushState);
+    window.addEventListener('blur', flushState);
     // 重启后自动恢复上次的文件清单与上次读的那篇（手机端不用每次重选文件夹）
     void fileManager.restoreLastWorkspace();
     // 系统文件关联 / 二次实例传递的文件（S5）

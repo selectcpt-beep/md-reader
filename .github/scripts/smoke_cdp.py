@@ -282,7 +282,10 @@ def main() -> int:
             break
         time.sleep(1)
     print("restore after reload: files=", restored, "opened=", reopened)
-    restore_ok = bool(restored) and reopened
+    time.sleep(1.0)
+    rest_scroll = c.eval("(document.getElementById('reader-source') || {}).scrollTop || 0") or 0
+    print("restore scrollTop:", rest_scroll)
+    restore_ok = bool(restored) and reopened and rest_scroll > 100
 
     # 7. 编辑保存：进编辑 → 改内容 → 保存 → 重新渲染 + 落盘
     c.eval("ui.enterEdit()")

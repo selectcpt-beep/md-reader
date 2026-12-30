@@ -722,6 +722,14 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onStop() {
+        try {
+            webView.evaluateJavascript("window.__mdFlushState && window.__mdFlushState()", null)
+        } catch (_: Exception) {
+        }
+        super.onStop()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         try {
