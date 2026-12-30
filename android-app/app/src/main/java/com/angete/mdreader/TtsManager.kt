@@ -68,6 +68,9 @@ object TtsManager {
 
     fun setRate(rateVal: Float) = post { rate = rateVal.coerceIn(0.5f, 2.0f) }
 
+    /** 服务端用来判断是否还该保活前台通知（主线程读） */
+    fun isPlaying(): Boolean = playing
+
     // ---------- 内部实现（只在主线程） ----------
 
     private fun post(block: () -> Unit) {
@@ -76,7 +79,14 @@ object TtsManager {
 
     private fun doStart(engineName: String, rateVal: Float, list: List<String>) {
         stopInternal(false)
-        engine = if (engineName == "edge") "edge" else "system"
+        val eng = if (engineName == "edge") "edge" else "system"
+        // 未配置云希时先报错：不要先 startForegroundService 再立刻停（会触发
+        // ForegroundServiceDidNotStartInTimeException 崩溃）
+        if (eng == "edge" && (BuildConfig.EDGE_TTS_BASE.isEmpty() || BuildConfig.EDGE_TTS_TOKEN.isEmpty())) {
+            event("error", "message" to "未配置云希朗读服务")
+            return
+        }
+        engine = eng
         rate = rateVal.coerceIn(0.5f, 2.0f)
         chunks = list
         if (chunks.isEmpty()) {

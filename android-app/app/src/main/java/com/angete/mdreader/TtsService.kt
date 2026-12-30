@@ -35,6 +35,11 @@ class TtsService : Service() {
         } else {
             startForeground(1, notif)
         }
+        // 服务已被要求停止（或还没开始播就停了）时：startForeground 已调过（满足系统契约），立刻收工
+        if (!TtsManager.isPlaying()) {
+            stopForeground(true)
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
 }
