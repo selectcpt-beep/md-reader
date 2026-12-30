@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -40,6 +41,17 @@ class MainActivity : Activity() {
         setContentView(webView)
 
         WebView.setWebContentsDebuggingEnabled(true)
+
+        TtsManager.init(applicationContext)
+        TtsManager.emit = { js ->
+            runOnUiThread { webView.evaluateJavascript(js, null) }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
+            } catch (_: Exception) {
+            }
+        }
 
         with(webView.settings) {
             javaScriptEnabled = true
@@ -324,5 +336,48 @@ class MainActivity : Activity() {
         fun quit() {
             runOnUiThread { finish() }
         }
+
+        // ---- 朗读（系统 TTS / 云希 Edge TTS）----
+
+        @JavascriptInterface
+        fun ttsStart(engine: String, rate: Float, chunksJson: String) {
+            val arr = try {
+                JSONArray(chunksJson)
+            } catch (_: Exception) {
+                JSONArray()
+            }
+            TtsManager.start(engine, rate, arr)
+        }
+
+        @JavascriptInterface
+        fun ttsPause() {
+            TtsManager.pause()
+        }
+
+        @JavascriptInterface
+        fun ttsResume() {
+            TtsManager.resume()
+        }
+
+        @JavascriptInterface
+        fun ttsStop() {
+            TtsManager.stop()
+        }
+
+        @JavascriptInterface
+        fun ttsSetRate(rate: Float) {
+            TtsManager.setRate(rate)
+        }
+
+        @JavascriptInterface
+        fun ttsEdgeAvailable(): Boolean {
+            return BuildConfig.EDGE_TTS_BASE.isNotEmpty() && BuildConfig.EDGE_TTS_TOKEN.isNotEmpty()
+        }
+    }
+
+    override fun onDestroy() {
+        TtsManager.emit = null
+        TtsManager.stop()
+        super.onDestroy()
     }
 }

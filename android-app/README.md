@@ -1,7 +1,7 @@
 # MD Reader 安卓版（WebView 薄壳）
 
 复用 `desktop-app` 渲染层（`dist/renderer` → `app/src/main/assets`），原生层做三件事：
-SAF 选目录（复制到应用私有目录 `files/books/`）、`window.api` 桥（`MdBridge`）、后续 TTS。
+SAF 选目录（复制到应用私有目录 `files/books/`）、`window.api` 桥（`MdBridge`）、朗读（系统 TTS + 云希 Edge TTS）。
 
 ## 工具链在移动硬盘上（本机不占空间）
 
@@ -34,9 +34,26 @@ export PATH="$JAVA_HOME/bin:$PATH"
 ## 结构
 
 - `app/src/main/java/com/angete/mdreader/MainActivity.kt`：WebView + SAF + MdBridge
-- `app/src/main/assets/`：`desktop-app/dist/renderer` 副本 + `js/android-bridge.js`（window.api shim）
-- `assets/index.html` 比源多了 `<script src="js/android-bridge.js"></script>` 一行
+- `app/src/main/java/com/angete/mdreader/TtsManager.kt`：朗读队列（系统 TTS / 云希 Edge TTS）、事件回传 JS
+- `app/src/main/java/com/angete/mdreader/TtsService.kt`：朗读期间的前台服务（切后台不中断）
+- `app/src/main/assets/`：`desktop-app/dist/renderer` 副本 + `js/android-bridge.js`（window.api shim）+ `js/tts.js`（朗读控制条）
+- `assets/index.html` 比源多了两行：`<script src="js/android-bridge.js"></script>`（head）和 `<script src="js/tts.js"></script>`（body 末尾）
 - `local.properties` 的 `sdk.dir` 指向 `~/Library/Android/sdk`（解压工具链后即有效）
+
+## 朗读（TTS）
+
+- 控制条：打开文件后出现在状态栏上方 —— `▶ 朗读 / ⏸ 暂停`、引擎选择（云希·在线 / 系统·离线）、语速 `− / ＋`（0.75 / 1.0 / 1.25 / 1.5 / 2.0×）。
+- 从当前章节起读：按视口位置找到所在章节最近的 `h1-h4` 开始。
+- 队列播放在原生 `TtsManager` 跑（不依赖 WebView 定时器），配合 `TtsService`（`foregroundServiceType=mediaPlayback`）切后台不中断。
+- 云希 Edge TTS 走自建 Cloudflare Worker（read-aloud，源码 yy4382/read-aloud，`synthesis.ts` 的两处 10000ms 超时改为 60000）：
+  - `local.properties`：`edge.tts.base=https://read-aloud.selectcpt.workers.dev`、`edge.tts.token=<token>`、`edge.tts.voice=zh-CN-YunxiNeural`（**不入库**）
+  - CI 用环境变量 `EDGE_TTS_BASE` / `EDGE_TTS_TOKEN`（GitHub Secrets）注入；都没配则 App 里「云希·未配置」自动灰掉，只用系统 TTS。
+  - token 存在 `~/.hermes/secrets/mdreader-edge-tts.txt`（wrangler secret `TOKEN`）。
+- 系统 TTS 暂停 = 停掉当前段，继续时重读该段；云希暂停 = MediaPlayer pause，继续从断点播。
+
+## 云端模拟器 CI
+
+`.github/workflows/android.yml`：push 触到 `android-app/**` 或 `.github/scripts/**` 自动跑 —— 构建 APK → ubuntu runner 上起 Android 15 模拟器（KVM）→ 装 APK → CDP 断言（window.api 注入 / SAF 选择器弹出 / 文件树 / 渲染 / 图片 / 朗读条与桥）→ 截图与 logcat 上传 artifacts。需要手动跑：`gh workflow run android.yml --ref <branch>`。
 
 ## 修改渲染层的流程
 

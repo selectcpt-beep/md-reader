@@ -136,6 +136,50 @@ def main() -> int:
     print("render info:", json.dumps(info, ensure_ascii=False))
     adb_screencap(f"{out}/03-rendered.png")
 
+    # 4. 朗读控制条 + 桥方法 + 事件回传
+    tts_ui = c.eval(
+        """(() => {
+          const bar = document.getElementById('tts-bar');
+          const btn = document.getElementById('tts-toggle');
+          const sel = document.getElementById('tts-engine');
+          const opts = sel ? Array.from(sel.options).map(o => ({v: o.value, t: o.textContent, d: o.disabled})) : [];
+          return {bar: !!bar, btn: btn ? btn.textContent : null, engine: sel ? sel.value : null, opts};
+        })()"""
+    )
+    print("tts ui:", json.dumps(tts_ui, ensure_ascii=False))
+    adb_screencap(f"{out}/04-tts-bar.png")
+
+    # CI 构建没有 edge token → ttsStart('edge') 应回 error 事件
+    c.eval(
+        "window.__ttsLog = []; window.__ttsEvent = function(ev){ window.__ttsLog.push(ev); };"
+        "window.MdBridge.ttsStart('edge', 1.0, JSON.stringify(['测试。']));"
+    )
+    time.sleep(1.5)
+    edge_log = c.eval("window.__ttsLog") or []
+    print("tts edge log:", json.dumps(edge_log, ensure_ascii=False))
+
+    # 系统 TTS：桥能起播/报错即通（模拟器镜像不一定带中文语音引擎）
+    c.eval(
+        "window.__ttsLog = [];"
+        "window.MdBridge.ttsStart('system', 1.0, JSON.stringify(['你好，这是系统朗读测试。']));"
+    )
+    syslog = []
+    for _ in range(25):
+        time.sleep(1)
+        syslog = c.eval("window.__ttsLog") or []
+        if any(e.get("type") in ("done", "error") for e in syslog):
+            break
+    print("tts system log:", json.dumps(syslog, ensure_ascii=False))
+    try:
+        c.eval("window.MdBridge.ttsStop()")
+    except Exception:
+        pass
+
+    tts_ok = bool(tts_ui.get("bar")) and bool(tts_ui.get("btn"))
+    edge_err_ok = any(e.get("type") == "error" for e in edge_log)
+    sys_ok = any(e.get("type") in ("chunk", "done", "error") for e in syslog)
+    print("tts checks:", tts_ok, edge_err_ok, sys_ok)
+
     ok = (
         shown
         and isinstance(files, (int, float))
@@ -145,6 +189,9 @@ def main() -> int:
         and info.get("textLen", 0) > 50
         and len(info.get("imgs", [])) >= 1
         and all(i.get("complete") and i.get("nw", 0) > 0 for i in info["imgs"])
+        and tts_ok
+        and edge_err_ok
+        and sys_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
