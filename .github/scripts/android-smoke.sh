@@ -36,7 +36,7 @@ if [ -z "$SOCK" ]; then
 fi
 adb forward tcp:9223 "localabstract:$SOCK"
 
-python3 -m pip install -q --disable-pip-version-check websocket-client
+python3 -c "import websocket" 2>/dev/null || python3 -m pip install -q --break-system-packages websocket-client
 python3 .github/scripts/smoke_cdp.py 9223 "$OUT"
 RC=$?
 echo "smoke_cdp exit: $RC"

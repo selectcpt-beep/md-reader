@@ -18,16 +18,17 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # ubuntu runner 自带 Android SDK（ANDROID_HOME=/usr/local/lib/android/sdk，sdkmanager 在 PATH）。
+      # 不用 android-actions/setup-android@v3：它内部要装已不存在的 "tools" 包会失败。
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.1" "platform-tools"
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.1" "platform-tools"
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
