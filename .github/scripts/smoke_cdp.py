@@ -96,9 +96,15 @@ def main() -> int:
     print("SAF picker shown:", shown, "|", resumed()[:200])
     time.sleep(1.0)
     adb_screencap(f"{out}/02-saf-picker.png")
-    # 返回键取消选择器
+    # 返回键取消选择器，等回到 MD Reader 再继续（模拟器慢时偶尔会有系统弹窗吃掉返回键）
     adb("shell", "input", "keyevent", "4")
-    time.sleep(1.5)
+    time.sleep(1.0)
+    for _ in range(10):
+        if "mdreader" in resumed().lower():
+            break
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.0)
+    print("back to app:", resumed()[:160])
 
     # 3. 走读目录/读文件/渲染链路（绕开系统选择器：直接把 pickFolder 结果指到已推进私有目录的测试书）
     book = "/data/user/0/com.angete.mdreader/files/books/test-book"

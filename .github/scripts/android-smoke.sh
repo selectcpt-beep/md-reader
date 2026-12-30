@@ -10,6 +10,8 @@ ACT=$PKG/.MainActivity
 
 echo "=== adb devices ==="
 adb devices
+# 模拟器冷启动时系统桌面常 ANR，弹窗会盖住操作/截图 —— 直接隐藏系统错误弹窗
+adb shell settings put global hide_error_dialogs 1 || true
 
 echo "=== install ==="
 adb install -r "$APK" || exit 1
