@@ -138,13 +138,96 @@
     });
   }
 
+  // ===== 在线更新（GitHub Release 滚动包 android-latest/mdreader.apk）=====
+  var upd = { latest: null, busy: false, manual: false, started: false };
+
+  function setUpdateBtn(text) {
+    var b = document.getElementById('md-update-btn');
+    if (b) b.textContent = text;
+  }
+
+  function ensureUpdateBtn() {
+    var actions = document.querySelector('.panel-actions');
+    if (!actions || document.getElementById('md-update-btn')) return;
+    var b = document.createElement('button');
+    b.id = 'md-update-btn';
+    b.className = 'btn btn-secondary';
+    b.textContent = '检查更新';
+    b.addEventListener('click', function () {
+      if (upd.busy) return;
+      if (upd.latest) {
+        upd.busy = true;
+        setUpdateBtn('下载中…');
+        try {
+          window.MdBridge.downloadUpdate(upd.latest.url);
+        } catch (e) {}
+      } else {
+        upd.manual = true;
+        setUpdateBtn('检查中…');
+        try {
+          window.MdBridge.checkUpdate();
+        } catch (e) {}
+      }
+    });
+    actions.appendChild(b);
+  }
+
+  window.__updateEvent = function (ev) {
+    if (!ev || !ev.type) return;
+    if (ev.type === 'available') {
+      upd.latest = ev;
+      setUpdateBtn('更新到新版');
+      try {
+        toast.info('发现新版本：侧栏点「更新到新版」可直接更新');
+      } catch (e) {}
+    } else if (ev.type === 'none') {
+      setUpdateBtn('已是最新');
+      if (upd.manual) {
+        try {
+          toast.info('已是最新版本');
+        } catch (e) {}
+      }
+    } else if (ev.type === 'downloading') {
+      setUpdateBtn('下载中…');
+    } else if (ev.type === 'ready') {
+      upd.busy = false;
+      setUpdateBtn('更新到新版');
+      try {
+        toast.info('下载完成：请在系统弹窗点「更新」');
+      } catch (e) {}
+    } else if (ev.type === 'error') {
+      upd.busy = false;
+      setUpdateBtn(upd.latest ? '更新到新版' : '检查更新');
+      if (upd.manual) {
+        try {
+          toast.error(ev.message || '检查更新失败');
+        } catch (e) {}
+      }
+    }
+    upd.manual = false;
+  };
+
+  function autoCheckUpdate() {
+    setTimeout(function () {
+      try {
+        window.MdBridge.checkUpdate();
+      } catch (e) {}
+    }, 2500);
+  }
+
   function initQuickActions() {
     addQuickActions();
     hookClear();
+    ensureUpdateBtn();
+    if (!upd.started) {
+      upd.started = true;
+      autoCheckUpdate();
+    }
     try {
       new MutationObserver(function () {
         addQuickActions();
         hookClear();
+        ensureUpdateBtn();
       }).observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
   }

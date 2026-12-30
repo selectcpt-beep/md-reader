@@ -14,11 +14,18 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * MD Reader 安卓薄壳：WebView 复用共享前端（assets/ 下的 renderer 构建产物）。
@@ -31,6 +38,8 @@ class MainActivity : Activity() {
         private const val REQ_FILE_CHOOSER = 1002
         private const val MAX_RECENT = 10
         private const val RECENT_FILE = "recent-folders.json"
+        private const val UPDATE_URL =
+            "https://github.com/selectcpt-beep/md-reader/releases/download/android-latest/mdreader.apk"
     }
 
     private lateinit var webView: WebView
@@ -171,6 +180,117 @@ class MainActivity : Activity() {
     private fun deliverPickFolder(result: JSONObject) {
         val js = "window.__nativePickFolder && window.__nativePickFolder($result)"
         webView.evaluateJavascript(js, null)
+    }
+
+    // ---------- 在线更新（GitHub Release android-latest/mdreader.apk） ----------
+
+    private fun emitUpdate(type: String, extra: (JSONObject) -> Unit = {}) {
+        val o = JSONObject().put("type", type)
+        try {
+            extra(o)
+        } catch (_: Exception) {
+        }
+        val js = "window.__updateEvent && window.__updateEvent($o)"
+        runOnUiThread { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun parseHttpTime(s: String?): Long {
+        if (s.isNullOrEmpty()) return 0L
+        return try {
+            val f = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+            f.timeZone = TimeZone.getTimeZone("GMT")
+            f.parse(s)?.time ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun checkUpdateAsync() {
+        Thread {
+            try {
+                val conn = (URL(UPDATE_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("User-Agent", "MDReader-Android")
+                }
+                val code = conn.responseCode
+                if (code != 200) {
+                    conn.disconnect()
+                    emitUpdate("none")
+                    return@Thread
+                }
+                val lm = conn.getHeaderField("Last-Modified")
+                val size = conn.contentLengthLong
+                conn.disconnect()
+                val remoteTime = parseHttpTime(lm)
+                val installedTime = try {
+                    packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+                } catch (_: Exception) {
+                    0L
+                }
+                if (remoteTime > installedTime + 30_000L && size > 50_000L) {
+                    emitUpdate("available") {
+                        it.put("url", UPDATE_URL)
+                        it.put("size", size)
+                    }
+                } else {
+                    emitUpdate("none")
+                }
+            } catch (e: Exception) {
+                emitUpdate("error") { it.put("message", e.message ?: "网络错误") }
+            }
+        }.start()
+    }
+
+    private fun downloadUpdateAsync(url: String) {
+        if (!url.startsWith("https://github.com/")) return
+        emitUpdate("downloading")
+        Thread {
+            try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 60000
+                    setRequestProperty("User-Agent", "MDReader-Android")
+                }
+                if (conn.responseCode != 200) throw RuntimeException("下载失败 HTTP ${conn.responseCode}")
+                val apk = File(cacheDir, "update.apk")
+                conn.inputStream.use { input -> apk.outputStream().use { out -> input.copyTo(out) } }
+                conn.disconnect()
+                if (apk.length() < 50_000) throw RuntimeException("下载文件不完整")
+                emitUpdate("ready")
+                installApk(apk)
+            } catch (e: Exception) {
+                emitUpdate("error") { it.put("message", e.message ?: "下载失败") }
+            }
+        }.start()
+    }
+
+    private fun installApk(apk: File) {
+        runOnUiThread {
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                    Toast.makeText(this, "请先允许「安装未知应用」，再点一次更新", Toast.LENGTH_LONG).show()
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    return@runOnUiThread
+                }
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+                val i = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(i)
+            } catch (e: Exception) {
+                emitUpdate("error") { it.put("message", e.message ?: "启动安装器失败") }
+            }
+        }
     }
 
     /**
@@ -403,6 +523,18 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun quit() {
             runOnUiThread { finish() }
+        }
+
+        // ---- 在线更新 ----
+
+        @JavascriptInterface
+        fun checkUpdate() {
+            checkUpdateAsync()
+        }
+
+        @JavascriptInterface
+        fun downloadUpdate(url: String) {
+            downloadUpdateAsync(url)
         }
 
         // ---- 朗读（系统 TTS / 云希 Edge TTS）----

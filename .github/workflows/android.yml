@@ -14,6 +14,8 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -39,8 +41,27 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mdreader.jks"
+            ls -la "$RUNNER_TEMP/mdreader.jks"
+          else
+            echo "no KEYSTORE_B64 secret; fall back to runner default debug key"
+          fi
+
       - name: Build debug APK
         working-directory: android-app
+        env:
+          # 固定签名（与手机已装版本一致）→ app 内下载新版能覆盖安装，无需卸载
+          KEYSTORE_PATH: ${{ runner.temp }}/mdreader.jks
+          KEYSTORE_PASSWORD: android
+          KEYSTORE_ALIAS: androiddebugkey
+          KEYSTORE_KEY_PASSWORD: android
+          EDGE_TTS_BASE: ${{ secrets.EDGE_TTS_BASE }}
+          EDGE_TTS_TOKEN: ${{ secrets.EDGE_TTS_TOKEN }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
@@ -74,3 +95,17 @@ jobs:
         with:
           name: android-smoke-artifacts
           path: artifacts/
+
+      # 冒烟全过才发布：覆盖 android-latest 这一个预发布（app 内「检查更新」直接下它）
+      - name: Publish rolling release (android-latest)
+        if: github.ref == 'refs/heads/android-app' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android-app/app/build/outputs/apk/debug/app-debug.apk mdreader.apk
+          gh release view android-latest >/dev/null 2>&1 || \
+            gh release create android-latest --prerelease \
+              --title "Android 测试版（app 内在线更新）" \
+              --notes "自动更新：每次 android-app 分支推送（冒烟通过后）覆盖 mdreader.apk。"
+          gh release upload android-latest mdreader.apk --clobber
+          gh release view android-latest --json assets --jq '.assets[] | {name, size, url}'

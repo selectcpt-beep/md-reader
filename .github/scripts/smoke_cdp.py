@@ -192,6 +192,22 @@ def main() -> int:
     sys_ok = any(e.get("type") in ("chunk", "done", "error") for e in syslog)
     print("tts checks:", tts_ok, edge_err_ok, sys_ok)
 
+    # 5. 在线更新：侧栏按钮存在 + 能收发一次检查事件
+    upd_btn = c.eval("!!document.getElementById('md-update-btn')")
+    c.eval(
+        "window.__updLog = []; window.__updateEvent = function(ev){ window.__updLog.push(ev); };"
+        "window.MdBridge.checkUpdate();"
+    )
+    upd_log = []
+    for _ in range(30):
+        time.sleep(1)
+        upd_log = c.eval("window.__updLog") or []
+        if upd_log:
+            break
+    print("update check log:", json.dumps(upd_log, ensure_ascii=False)[:300])
+    upd_ok = bool(upd_btn) and len(upd_log) >= 1 and upd_log[0].get("type") in ("available", "none")
+    print("update checks:", bool(upd_btn), upd_ok)
+
     ok = (
         shown
         and layout_ok
@@ -205,6 +221,7 @@ def main() -> int:
         and tts_ok
         and edge_err_ok
         and sys_ok
+        and upd_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1

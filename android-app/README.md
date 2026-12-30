@@ -55,6 +55,13 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 `.github/workflows/android.yml`：push 触到 `android-app/**` 或 `.github/scripts/**` 自动跑 —— 构建 APK → ubuntu runner 上起 Android 15 模拟器（KVM）→ 装 APK → CDP 断言（window.api 注入 / SAF 选择器弹出 / 文件树 / 渲染 / 图片 / 朗读条与桥）→ 截图与 logcat 上传 artifacts。需要手动跑：`gh workflow run android.yml --ref <branch>`。
 
+## 在线更新（免重装）
+
+- CI 每次 `android-app` 分支推送、冒烟通过后，把 APK 覆盖上传到 GitHub Release `android-latest` 的资产 `mdreader.apk`（预发布）：`https://github.com/selectcpt-beep/md-reader/releases/download/android-latest/mdreader.apk`
+- App 内：启动后自动检查 + 侧栏「检查更新」按钮。逻辑：`HEAD` 该 URL 拿 `Last-Modified`，比本机安装时间新 → 「更新到新版」；点击后原生下载到 `cacheDir/update.apk` → FileProvider 拉起系统安装器覆盖安装（首次需允许「安装未知应用」），数据保留。
+- 签名固定：`build.gradle.kts` 读 `local.properties` 的 `ks.path/ks.storePassword/ks.keyAlias/ks.keyPassword` 或 CI 环境变量 `KEYSTORE_PATH/KEYSTORE_PASSWORD/KEYSTORE_ALIAS/KEYSTORE_KEY_PASSWORD`（CI 从 GitHub Secret `KEYSTORE_B64`（debug.keystore 的 base64）解出）。debug/release 都用这把 key → 与最初手动装到手机的包同签名，能直接覆盖安装。
+- GitHub Secrets：`EDGE_TTS_BASE`、`EDGE_TTS_TOKEN`、`KEYSTORE_B64`。（公开 Release 的 APK 里带 edge token，等于公开；介意的话把 token 从 CI 构建里去掉，代价是更新后的包云希要重新配置。）
+
 ## 存储与卸载（避免占手机空间）
 
 - 应用**只写自己的私有目录** `/data/user/0/com.angete.mdreader/`（`files/books/<书名>/` 书副本、`files/recent-folders.json`、`cache/edge_tts.mp3`）与 WebView 自带的 `app_webview/`；不申请外部存储权限，不往相册/下载目录写东西 → **卸载即随系统一并清空，无残留**。
