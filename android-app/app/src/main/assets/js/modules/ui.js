@@ -297,6 +297,13 @@ class UI {
                 searchInput.blur();
             }
         });
+        // 搜索上/下一个按钮（触屏用）
+        const prevHit = document.getElementById('search-prev');
+        const nextHit = document.getElementById('search-next');
+        if (prevHit)
+            prevHit.addEventListener('click', () => this.searchStep(-1));
+        if (nextHit)
+            nextHit.addEventListener('click', () => this.searchStep(1));
         // 全局快捷键
         document.addEventListener('keydown', (e) => this.handleGlobalKey(e));
         // 滚动节流
@@ -782,7 +789,9 @@ class UI {
             document.title = `${name} — MD Reader`;
         }
         else {
-            el.textContent = '拖入 .md 文件 · 或点击左侧打开';
+            el.textContent = (typeof window !== 'undefined' && window.MdBridge)
+                ? '点击左侧菜单 ☰ 打开文件或文件夹'
+                : '拖入 .md 文件 · 或点击左侧打开';
             el.classList.add('toolbar-hint');
             document.title = 'MD Reader';
         }
@@ -855,6 +864,7 @@ class UI {
         const q = (query || '').trim();
         if (!q) {
             countEl.classList.add('hidden');
+            this._toggleSearchNav(false);
             return;
         }
         const lower = q.toLowerCase();
@@ -900,12 +910,21 @@ class UI {
         });
         this._searchHits = marks;
         countEl.classList.remove('hidden');
+        this._toggleSearchNav(marks.length > 0);
         if (marks.length) {
             this.searchStep(1);
         }
         else {
             countEl.textContent = `0/0`;
         }
+    }
+    _toggleSearchNav(show) {
+        const p = document.getElementById('search-prev');
+        const n = document.getElementById('search-next');
+        if (p)
+            p.classList.toggle('hidden', !show);
+        if (n)
+            n.classList.toggle('hidden', !show);
     }
     searchStep(direction) {
         const hits = this._searchHits || [];

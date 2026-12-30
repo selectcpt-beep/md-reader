@@ -242,6 +242,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun errText(e: Exception, fallback: String): String {
+        return when (e) {
+            is java.net.UnknownHostException -> "网络不通，无法连接服务器"
+            is java.net.SocketTimeoutException -> "连接超时，请检查网络"
+            is javax.net.ssl.SSLException -> "安全连接失败"
+            is java.net.ConnectException -> "连接被拒绝"
+            else -> {
+                val m = e.message ?: ""
+                if (m.isNotEmpty() && m.any { it.code > 127 }) m else fallback
+            }
+        }
+    }
+
     private fun checkUpdateAsync() {
         Thread {
             var debug = ""
@@ -269,7 +282,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 emitUpdate("error") {
-                    it.put("message", e.message ?: "网络错误")
+                    it.put("message", errText(e, "检查更新失败，请稍后再试"))
                     it.put("debug", debug)
                 }
             }
@@ -282,15 +295,15 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val conn = openConn(url, "GET")
-                if (conn.responseCode != 200) throw RuntimeException("下载失败 HTTP ${conn.responseCode}")
+                if (conn.responseCode != 200) throw RuntimeException("下载失败（HTTP ${conn.responseCode}）")
                 val apk = File(cacheDir, "update.apk")
                 conn.inputStream.use { input -> apk.outputStream().use { out -> input.copyTo(out) } }
                 conn.disconnect()
-                if (apk.length() < 50_000) throw RuntimeException("下载文件不完整")
+                if (apk.length() < 50_000) throw RuntimeException("下载的文件不完整")
                 emitUpdate("ready")
                 installApk(apk)
             } catch (e: Exception) {
-                emitUpdate("error") { it.put("message", e.message ?: "下载失败") }
+                emitUpdate("error") { it.put("message", errText(e, "下载失败，请检查网络")) }
             }
         }.start()
     }
@@ -550,6 +563,34 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun quit() {
             runOnUiThread { finish() }
+        }
+
+        // ---- 界面/系统 ----
+
+        @JavascriptInterface
+        fun setDarkTheme(dark: Boolean) {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        val c = window.insetsController ?: return@runOnUiThread
+                        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        if (dark) c.setSystemBarsAppearance(0, mask)
+                        else c.setSystemBarsAppearance(mask, mask)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun copyText(text: String) {
+            try {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("md-reader", text))
+                runOnUiThread { Toast.makeText(this@MainActivity, "已复制", Toast.LENGTH_SHORT).show() }
+            } catch (_: Exception) {
+            }
         }
 
         // ---- 在线更新 ----

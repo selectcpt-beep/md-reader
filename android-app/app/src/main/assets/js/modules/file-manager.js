@@ -179,9 +179,32 @@ class FileManager {
         };
         container.innerHTML = tree.children.map((c) => renderNode(c, 0)).join('');
         container.querySelectorAll('.file-item').forEach((btn) => {
+            const el = btn;
             btn.addEventListener('click', () => {
-                void this.openFile(Number(btn.dataset.index));
+                if (el.dataset.lpHit === '1') {
+                    delete el.dataset.lpHit;
+                    return;
+                }
+                void this.openFile(Number(el.dataset.index));
             });
+            // 触屏长按 = 桌面右键菜单（不依赖 contextmenu 事件）
+            let lpTimer = null;
+            btn.addEventListener('touchstart', (evt) => {
+                const t = evt.touches[0];
+                lpTimer = window.setTimeout(() => {
+                    lpTimer = null;
+                    el.dataset.lpHit = '1';
+                    window.setTimeout(() => { delete el.dataset.lpHit; }, 800);
+                    this.showFileContextMenu(Number(el.dataset.index), t.clientX, t.clientY);
+                }, 480);
+            }, { passive: true });
+            const cancelLp = () => { if (lpTimer !== null) {
+                window.clearTimeout(lpTimer);
+                lpTimer = null;
+            } };
+            btn.addEventListener('touchmove', cancelLp, { passive: true });
+            btn.addEventListener('touchend', cancelLp);
+            btn.addEventListener('touchcancel', cancelLp);
         });
         container.querySelectorAll('.file-remove').forEach((btn) => {
             btn.addEventListener('click', (e) => {
@@ -238,14 +261,20 @@ class FileManager {
         menu.className = 'ctx-menu';
         menu.style.cssText = `position:fixed;left:${x}px;top:${y}px;background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:1000;min-width:160px;padding:4px;`;
         const hasAbsPath = Boolean(file.absPath);
+        const isAndroid = typeof window !== 'undefined' && Boolean(window.MdBridge);
         menu.innerHTML = `
       <button class="ctx-item" data-act="open">打开</button>
       <button class="ctx-item" data-act="copy-path" ${hasAbsPath ? '' : 'disabled'}>复制完整路径</button>
-      <button class="ctx-item" data-act="show-in-folder" ${hasAbsPath ? '' : 'disabled'}>在文件夹中显示</button>
+      ${isAndroid ? '' : `<button class="ctx-item" data-act="show-in-folder" ${hasAbsPath ? '' : 'disabled'}>在文件夹中显示</button>`}
       <div class="ctx-sep"></div>
       <button class="ctx-item ctx-danger" data-act="remove">从列表移除</button>
     `;
         document.body.appendChild(menu);
+        // 贴边修正：长按位置靠屏幕边缘时别把菜单挤出去
+        const mw = menu.offsetWidth || 160;
+        const mh = menu.offsetHeight || 140;
+        menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - mw - 8))}px`;
+        menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - mh - 8))}px`;
         const closeMenu = () => { menu.remove(); document.removeEventListener('click', closeMenu); };
         menu.querySelectorAll('.ctx-item').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -263,9 +292,16 @@ class FileManager {
                 break;
             case 'copy-path':
                 if (file.absPath) {
+                    const bridge = window.MdBridge;
                     try {
-                        await navigator.clipboard.writeText(file.absPath);
-                        toast.success('已复制完整路径');
+                        if (bridge && typeof bridge.copyText === 'function') {
+                            bridge.copyText(file.absPath);
+                            toast.success('已复制完整路径');
+                        }
+                        else {
+                            await navigator.clipboard.writeText(file.absPath);
+                            toast.success('已复制完整路径');
+                        }
                     }
                     catch {
                         toast.error('复制失败');
@@ -579,7 +615,7 @@ class FileManager {
             }
         });
     }
-    // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）
+    // baseDir + rel 归一化合并（支持 ../ ./，去掉空段）；保留 POSIX 前导斜杠
     resolveAbs(baseDir, rel) {
         const prefix = baseDir.startsWith('/') ? '/' : '';
         const segs = [...baseDir.split('/'), ...rel.split('/')];

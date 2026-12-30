@@ -184,7 +184,7 @@
       setUpdateBtn('已是最新');
       if (upd.manual) {
         try {
-          toast.info('已是最新 ' + (ev.debug || ''));
+          toast.info('已是最新版本');
         } catch (e) {}
       }
     } else if (ev.type === 'downloading') {
@@ -200,7 +200,7 @@
       setUpdateBtn(upd.latest ? '更新到新版' : '检查更新');
       if (upd.manual) {
         try {
-          toast.error((ev.message || '检查更新失败') + (ev.debug ? ' ' + ev.debug : ''));
+          toast.error(ev.message || '检查更新失败，请检查网络');
         } catch (e) {}
       }
     }
@@ -215,12 +215,33 @@
     }, 2500);
   }
 
+  // 状态栏图标颜色跟随页面主题（深色主题下用浅色图标）
+  function syncStatusBarIcons() {
+    try {
+      var dark = document.body.classList.contains('theme-dark');
+      if (window.MdBridge && typeof window.MdBridge.setDarkTheme === 'function') {
+        window.MdBridge.setDarkTheme(dark);
+      }
+    } catch (e) {}
+  }
+
+  function initStatusBarSync() {
+    syncStatusBarIcons();
+    try {
+      new MutationObserver(syncStatusBarIcons).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class']
+      });
+    } catch (e) {}
+  }
+
   function initQuickActions() {
     addQuickActions();
     hookClear();
     ensureUpdateBtn();
     if (!upd.started) {
       upd.started = true;
+      initStatusBarSync();
       autoCheckUpdate();
     }
     try {
