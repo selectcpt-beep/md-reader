@@ -78,15 +78,24 @@ def main() -> int:
     print("OK window.api injected")
     print("UA:", c.eval("navigator.userAgent"))
 
-    # 2. 真 SAF：点「打开文件夹」应弹出系统目录选择器
+    def resumed():
+        out = adb("shell", "dumpsys", "activity", "activities")
+        for line in out.splitlines():
+            if "ResumedActivity" in line:
+                return line.strip()
+        return ""
+
+    # 2. 真 SAF：点「打开文件夹」应弹出系统目录选择器（首次启动 DocumentsUI 可能要 3-4 秒）
     c.eval("document.getElementById('open-folder-btn').click()")
-    time.sleep(2.5)
+    shown = False
+    for _ in range(24):
+        if "documentsui" in resumed().lower():
+            shown = True
+            break
+        time.sleep(0.5)
+    print("SAF picker shown:", shown, "|", resumed()[:200])
+    time.sleep(1.0)
     adb_screencap(f"{out}/02-saf-picker.png")
-    dump = adb("shell", "dumpsys", "window", "windows")
-    focus = "\n".join(
-        l.strip() for l in dump.splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l
-    )
-    print("focus after click:", focus[:300])
     # 返回键取消选择器
     adb("shell", "input", "keyevent", "4")
     time.sleep(1.5)
@@ -122,7 +131,8 @@ def main() -> int:
     adb_screencap(f"{out}/03-rendered.png")
 
     ok = (
-        isinstance(files, (int, float))
+        shown
+        and isinstance(files, (int, float))
         and files >= 1
         and info.get("hasBody")
         and info.get("h1", 0) >= 1
