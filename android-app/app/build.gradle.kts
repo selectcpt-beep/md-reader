@@ -29,8 +29,8 @@ android {
         applicationId = "com.angete.mdreader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 8
+        versionName = "0.2.0"
         buildConfigField("String", "EDGE_TTS_BASE", "\"$edgeTtsBase\"")
         buildConfigField("String", "EDGE_TTS_TOKEN", "\"$edgeTtsToken\"")
         buildConfigField("String", "EDGE_TTS_VOICE", "\"$edgeTtsVoice\"")

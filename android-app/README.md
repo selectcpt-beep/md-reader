@@ -55,6 +55,19 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 `.github/workflows/android.yml`：push 触到 `android-app/**` 或 `.github/scripts/**` 自动跑 —— 构建 APK → ubuntu runner 上起 Android 15 模拟器（KVM）→ 装 APK → CDP 断言（window.api 注入 / SAF 选择器弹出 / 文件树 / 渲染 / 图片 / 朗读条与桥）→ 截图与 logcat 上传 artifacts。需要手动跑：`gh workflow run android.yml --ref <branch>`。
 
+## 正式签名（0.2.0 起）
+
+- keystore：`~/.hermes/secrets/mdreader-release.keystore`（PKCS12，30 年；密码同目录 `mdreader-release.pw`；指纹 `2cdc...69b` 见 `.github/workflows/android.yml` 的 Verify APK signature 步）。**本机 + 移动硬盘 `md-reader-工具链/signing/` 各存一份，丢了就再也发不出能覆盖安装的新版**。
+- CI：GitHub Secrets `KEYSTORE_B64` / `KEYSTORE_PASSWORD` / `KEYSTORE_ALIAS` / `KEYSTORE_KEY_PASSWORD`；构建后 `apksigner` 校验指纹不符即失败。
+- 本机构建：`app/local.properties` 里 `ks.path / ks.storePassword / ks.keyAlias / ks.keyPassword`（已 gitignore）。
+- 一次性切换：0.1.x 是 debug 签名 → 不能原地升 0.2.0。路径：旧版「导出备份」→ 卸载 → 装 0.2.0 → 「导入备份」。
+
+## 书库与备份（0.2.0 起）
+
+- 状态存储：`files/state.json`（原生，`MdBridge.stateGetAll/stateSetAll`），替换 WebView localStorage；旧数据首次启动自动迁移。
+- 书架工具（侧栏）：占用空间、检查原文件夹更新（比 mtime/size，`book_snapshots.json`）、导出/导入备份 zip（书副本 + 状态）。
+- 单本删除：文件长按 →「删除这本书（含副本）」（`MdBridge.deleteBook`，清副本 + 进度/位置/历史）。
+
 ## 在线更新（免重装）
 
 - CI 每次 `android-app` 分支推送、冒烟通过后，把 APK 覆盖上传到 GitHub Release `android-latest` 的资产 `mdreader.apk`（预发布）：`https://github.com/selectcpt-beep/md-reader/releases/download/android-latest/mdreader.apk`

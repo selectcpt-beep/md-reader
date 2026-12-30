@@ -50,6 +50,7 @@ interface ElectronAPI {
     pickFolder: () => Promise<PickFolderResult>;
     readDir: (absPath: string) => Promise<{ nodes: FileNode[] }>;
     readFile: (absPath: string) => Promise<ReadFileResult>;
+    writeFile?: (absPath: string, content: string) => Promise<{ ok: boolean; synced?: boolean; error?: string }>;
     watch: (absPath: string, recursive: boolean) => Promise<WatchSetupResult>;
     unwatch: (watchId: number) => Promise<void>;
     onWatchEvent: (callback: (event: WatchEvent) => void) => () => void;
@@ -67,6 +68,17 @@ interface ElectronAPI {
   config: {
     get: () => Promise<AppConfig>;
     set: (partial: Partial<AppConfig>) => Promise<void>;
+  };
+  /** 安卓端书库工具（书库管理/备份）；桌面端没有这个命名空间 */
+  books?: {
+    usage: () => Promise<{ totalBytes: number; books: Array<{ dir: string; name: string; bytes: number; files: number }> }>;
+    remove: (dir: string) => Promise<{ ok: boolean; freedBytes?: number; error?: string }>;
+    checkUpdates: () => Promise<{ books: Array<{ dir: string; name: string; changed: string[]; added: string[]; removed: string[]; hasUpdate: boolean; error?: string }> }>;
+    sync: (dir: string) => Promise<{ ok: boolean; copied?: number; error?: string }>;
+    exportBackup: () => void;
+    importBackup: () => void;
+    makeBackupZip: () => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
+    restoreBackupZip: (path: string) => Promise<{ ok: boolean; files?: number; error?: string }>;
   };
 }
 

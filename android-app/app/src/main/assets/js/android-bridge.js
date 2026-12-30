@@ -107,6 +107,70 @@
     },
   };
 
+  // ===== 书库工具（占用空间 / 单本删除 / 检查更新 / 备份）=====
+  window.api.books = {
+    usage: function () {
+      return Promise.resolve(parse(window.MdBridge.booksUsage()) || { totalBytes: 0, books: [] });
+    },
+    remove: function (dir) {
+      try {
+        return Promise.resolve(parse(window.MdBridge.deleteBook(dir)) || { ok: false, error: '删除失败' });
+      } catch (e) {
+        return Promise.resolve({ ok: false, error: '删除失败' });
+      }
+    },
+    checkUpdates: function () {
+      try {
+        return Promise.resolve(parse(window.MdBridge.checkBookUpdates()) || { books: [] });
+      } catch (e) {
+        return Promise.resolve({ books: [] });
+      }
+    },
+    sync: function (dir) {
+      try {
+        return Promise.resolve(parse(window.MdBridge.syncBook(dir)) || { ok: false, error: '同步失败' });
+      } catch (e) {
+        return Promise.resolve({ ok: false, error: '同步失败' });
+      }
+    },
+    exportBackup: function () {
+      try { window.MdBridge.exportBackup(); } catch (e) {}
+    },
+    importBackup: function () {
+      try { window.MdBridge.importBackup(); } catch (e) {}
+    },
+    makeBackupZip: function () {
+      try {
+        return Promise.resolve(parse(window.MdBridge.makeBackupZip()) || { ok: false });
+      } catch (e) {
+        return Promise.resolve({ ok: false });
+      }
+    },
+    restoreBackupZip: function (p) {
+      try {
+        return Promise.resolve(parse(window.MdBridge.restoreBackupZip(p)) || { ok: false });
+      } catch (e) {
+        return Promise.resolve({ ok: false });
+      }
+    },
+  };
+
+  // 备份事件回传（原生 emitBackup → 这里）
+  window.__backupEvent = function (ev) {
+    if (!ev || !ev.type) return;
+    if (ev.type === 'exported') {
+      try {
+        var kb = Math.max(1, Math.round((ev.size || 0) / 1024));
+        toast.success('已导出备份（' + kb + ' KB）');
+      } catch (e) {}
+    } else if (ev.type === 'imported') {
+      try { toast.info('导入完成，正在重新载入…'); } catch (e) {}
+      setTimeout(function () { location.reload(); }, 500);
+    } else if (ev.type === 'error') {
+      try { toast.error(ev.message || '备份操作失败'); } catch (e) {}
+    }
+  };
+
   // 手机端空状态加两个直达按钮（侧边栏里的「打开文件夹/打开文件」藏在抽屉里，不好找）
   function addQuickActions() {
     if (!window.matchMedia || !window.matchMedia('(max-width: 640px)').matches) return;

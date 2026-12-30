@@ -290,6 +290,19 @@ class UI {
                 }
             });
         }
+        // 书库工具（仅安卓端有 window.api.books）
+        const books = window.api && window.api.books;
+        const libTools = document.getElementById('library-tools');
+        if (books && libTools) {
+            libTools.classList.remove('hidden');
+            document.getElementById('export-backup-btn')?.addEventListener('click', () => books.exportBackup());
+            document.getElementById('import-backup-btn')?.addEventListener('click', () => {
+                if (window.confirm('导入备份会覆盖当前书库、进度和设置，继续？'))
+                    books.importBackup();
+            });
+            document.getElementById('check-updates-btn')?.addEventListener('click', () => { void this.checkBookUpdates(); });
+            void this.refreshLibraryUsage();
+        }
         // 侧边栏/元数据
         document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('collapsed'));
         document.getElementById('toggle-meta').addEventListener('click', () => document.getElementById('meta-panel').classList.toggle('hidden'));
@@ -957,6 +970,61 @@ class UI {
         const f = fileManager.currentFile;
         if (f)
             void fileManager.openFile(f);
+    }
+    // ===== 书库工具（安卓端）：占用空间 / 检查原文件夹改动 / 备份 =====
+    async refreshLibraryUsage() {
+        const el = document.getElementById('library-usage');
+        const books = window.api && window.api.books;
+        if (!el || !books)
+            return;
+        try {
+            const u = await books.usage();
+            const n = (u.books || []).length;
+            el.textContent = `书库 ${n} 本 · ${Utils.formatFileSize(u.totalBytes || 0)}`;
+        }
+        catch (e) {
+            el.textContent = '书库';
+        }
+    }
+    async checkBookUpdates() {
+        const books = window.api && window.api.books;
+        if (!books)
+            return;
+        const box = document.getElementById('library-updates');
+        const res = await books.checkUpdates();
+        const list = (res.books || []).filter((b) => b.hasUpdate);
+        if (!list.length) {
+            toast.info('原文件夹没有新改动');
+            if (box) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+            }
+            return;
+        }
+        if (!box)
+            return;
+        box.classList.remove('hidden');
+        box.innerHTML = list.map((b) => {
+            const cnt = (b.changed || []).length + (b.added || []).length + (b.removed || []).length;
+            return `<div class="lib-update-row">
+        <span class="truncate">${Utils.escapeHtml(b.name || '')}：${cnt} 个文件有改动</span>
+        <button class="btn-small lib-sync-btn" data-dir="${Utils.escapeHtml(b.dir)}">同步</button>
+      </div>`;
+        }).join('');
+        box.querySelectorAll('.lib-sync-btn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const dir = btn.getAttribute('data-dir') || '';
+                const r = await books.sync(dir);
+                if (r && r.ok) {
+                    toast.success('已同步原文件夹的改动');
+                    await fileManager.resyncBook(dir);
+                    box.classList.add('hidden');
+                }
+                else {
+                    toast.error((r && r.error) || '同步失败');
+                }
+            });
+        });
     }
     handleSearch(query) {
         if (this._editing)

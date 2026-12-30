@@ -23,6 +23,11 @@ class FileManager {
             this._saveWorkspace(this.files);
             this.renderFileTree();
             toast.success(`已加载 ${this.files.length} 个可预览文件`);
+            try {
+                if (typeof ui !== 'undefined' && ui.refreshLibraryUsage)
+                    void ui.refreshLibraryUsage();
+            }
+            catch (e) { /* ignore */ }
         }
         catch (e) {
             console.error('[FileManager] 打开文件夹失败', e);
@@ -322,12 +327,15 @@ class FileManager {
         menu.style.cssText = `position:fixed;left:${x}px;top:${y}px;background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.2);z-index:1000;min-width:160px;padding:4px;`;
         const hasAbsPath = Boolean(file.absPath);
         const isAndroid = typeof window !== 'undefined' && Boolean(window.MdBridge);
+        const inBooks = Boolean(file.absPath && file.absPath.indexOf('/files/books/') >= 0);
+        const canDeleteBook = isAndroid && inBooks && Boolean(window.api.books);
         menu.innerHTML = `
       <button class="ctx-item" data-act="open">打开</button>
       <button class="ctx-item" data-act="copy-path" ${hasAbsPath ? '' : 'disabled'}>复制完整路径</button>
       ${isAndroid ? '' : `<button class="ctx-item" data-act="show-in-folder" ${hasAbsPath ? '' : 'disabled'}>在文件夹中显示</button>`}
       <div class="ctx-sep"></div>
       <button class="ctx-item ctx-danger" data-act="remove">从列表移除</button>
+      ${canDeleteBook ? `<button class="ctx-item ctx-danger" data-act="delete-book">删除这本书（含副本）</button>` : ''}
     `;
         document.body.appendChild(menu);
         // 贴边修正：长按位置靠屏幕边缘时别把菜单挤出去
@@ -384,7 +392,78 @@ class FileManager {
                     this.removeFile(idx);
                 break;
             }
+            case 'delete-book':
+                await this.deleteBookOfFile(file);
+                break;
         }
+    }
+    /** 删除这本书：副本目录 + 该书的进度/位置/历史 一起清（安卓书库） */
+    async deleteBookOfFile(file) {
+        const books = window.api.books;
+        const abs = file.absPath || '';
+        const marker = '/files/books/';
+        const idx = abs.indexOf(marker);
+        if (!books || idx < 0) {
+            toast.warn('只能删除书库里的书');
+            return;
+        }
+        const rest = abs.slice(idx + marker.length);
+        const bookName = rest.split('/')[0];
+        const bookDir = abs.slice(0, idx + marker.length + bookName.length);
+        const bookFileCount = this.files.filter((f) => (f.absPath || '').indexOf(bookDir + '/') === 0).length;
+        if (!window.confirm(`删除「${bookName}」？会删掉 App 内的副本（${bookFileCount} 个文件）和这本书的进度。`))
+            return;
+        const res = await books.remove(bookDir);
+        if (!res || !res.ok) {
+            toast.error((res && res.error) || '删除失败');
+            return;
+        }
+        storage.purgeBook(bookDir);
+        this.files = this.files.filter((f) => (f.absPath || '') !== bookDir && (f.absPath || '').indexOf(bookDir + '/') !== 0);
+        if (this.currentFile && ((this.currentFile.absPath || '') === bookDir || (this.currentFile.absPath || '').indexOf(bookDir + '/') === 0)) {
+            this.currentFile = null;
+            if (this.files.length) {
+                await this.openFile(this.files[0]);
+            }
+            else {
+                document.body.classList.remove('has-file');
+                document.body.classList.add('is-empty');
+                ui.showEmptyState();
+            }
+        }
+        this._saveWorkspace(this.files);
+        this.renderFileTree();
+        this.renderHistory();
+        const freed = res.freedBytes ? Utils.formatFileSize(res.freedBytes) : '';
+        toast.success(`已删除「${bookName}」${freed ? '，释放 ' + freed : ''}`);
+        try {
+            ui.refreshLibraryUsage && ui.refreshLibraryUsage();
+        }
+        catch (e) { /* ignore */ }
+    }
+    /** 原文件夹改动同步过来后：重扫这本书的副本目录、重建文件树、若正读该书则重开 */
+    async resyncBook(bookDir) {
+        const others = this.files.filter((f) => (f.absPath || '').indexOf(bookDir + '/') !== 0);
+        try {
+            const scanned = await this.scanDir(bookDir, bookDir, 0);
+            this.files = [...others, ...scanned];
+            this._saveWorkspace(this.files);
+            this.renderFileTree();
+            if (this.currentFile && (this.currentFile.absPath || '').indexOf(bookDir + '/') === 0) {
+                const again = this.files.find((f) => f.absPath === this.currentFile.absPath);
+                if (again) {
+                    again.content = null;
+                    await this.openFile(again);
+                }
+            }
+        }
+        catch (e) {
+            console.warn('[resyncBook] 失败', e);
+        }
+        try {
+            ui.refreshLibraryUsage && ui.refreshLibraryUsage();
+        }
+        catch (e) { /* ignore */ }
     }
     _buildTree(files) {
         const root = { type: 'dir', name: '', path: '', children: [] };

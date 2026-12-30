@@ -22,12 +22,16 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
  * MD Reader 安卓薄壳：WebView 复用共享前端（assets/ 下的 renderer 构建产物）。
@@ -38,6 +42,8 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PICK_FOLDER = 1001
         private const val REQ_FILE_CHOOSER = 1002
+        private const val REQ_EXPORT_BACKUP = 1003
+        private const val REQ_IMPORT_BACKUP = 1004
         private const val MAX_RECENT = 10
         private const val RECENT_FILE = "recent-folders.json"
         private const val UPDATE_URL =
@@ -46,6 +52,7 @@ class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+    private val stateLock = Any()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -202,12 +209,260 @@ class MainActivity : Activity() {
                 }
                 cb?.onReceiveValue(uris)
             }
+            REQ_EXPORT_BACKUP -> {
+                val uri = if (resultCode == RESULT_OK) data?.data else null
+                if (uri == null) {
+                    emitBackup("error") { it.put("message", "已取消") }
+                } else {
+                    Thread {
+                        try {
+                            val zip = File(cacheDir, "backup.zip")
+                            contentResolver.openOutputStream(uri)?.use { os ->
+                                FileInputStream(zip).use { it.copyTo(os) }
+                            }
+                            emitBackup("exported") { it.put("size", zip.length()) }
+                        } catch (e: Exception) {
+                            emitBackup("error") { it.put("message", e.message ?: "导出失败") }
+                        }
+                    }.start()
+                }
+            }
+            REQ_IMPORT_BACKUP -> {
+                val uri = if (resultCode == RESULT_OK) data?.data else null
+                if (uri == null) {
+                    emitBackup("error") { it.put("message", "已取消") }
+                } else {
+                    Thread {
+                        try {
+                            val zip = File(cacheDir, "import.zip")
+                            contentResolver.openInputStream(uri)?.use { input ->
+                                FileOutputStream(zip).use { input.copyTo(it) }
+                            }
+                            val res = restoreBackupZipInternal(zip)
+                            if (res.optBoolean("ok")) {
+                                emitBackup("imported") { it.put("files", res.optInt("files")) }
+                            } else {
+                                emitBackup("error") { it.put("message", res.optString("error", "导入失败")) }
+                            }
+                        } catch (e: Exception) {
+                            emitBackup("error") { it.put("message", e.message ?: "导入失败") }
+                        }
+                    }.start()
+                }
+            }
         }
     }
 
     private fun deliverPickFolder(result: JSONObject) {
         val js = "window.__nativePickFolder && window.__nativePickFolder($result)"
         webView.evaluateJavascript(js, null)
+    }
+
+    private fun emitBackup(type: String, extra: (JSONObject) -> Unit = {}) {
+        val o = JSONObject().put("type", type)
+        extra(o)
+        val js = "window.__backupEvent && window.__backupEvent($o)"
+        runOnUiThread {
+            try {
+                webView.evaluateJavascript(js, null)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // ---------- 原生状态存储 / 书架快照 / 备份 ----------
+
+    private fun snapshotFile(): File = File(filesDir, "book_snapshots.json")
+
+    private fun loadSnapshots(): JSONObject = try {
+        val f = snapshotFile()
+        if (f.exists()) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
+    } catch (_: Exception) {
+        JSONObject()
+    }
+
+    private fun saveSnapshot(bookDir: String, snap: JSONObject) {
+        try {
+            if (bookDir.isEmpty()) return
+            val o = loadSnapshots()
+            o.put(bookDir, snap)
+            snapshotFile().writeText(o.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dirStats(d: File): Pair<Long, Int> {
+        var bytes = 0L
+        var files = 0
+        try {
+            d.walkTopDown().forEach { f ->
+                if (f.isFile) {
+                    bytes += f.length()
+                    files++
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return Pair(bytes, files)
+    }
+
+    private fun copyDir(src: File, dst: File) {
+        if (!src.exists()) return
+        if (src.isDirectory) {
+            dst.mkdirs()
+            src.listFiles()?.forEach { copyDir(it, File(dst, it.name)) }
+        } else {
+            try {
+                dst.parentFile?.mkdirs()
+                src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun walkDoc(doc: DocumentFile, rel: String, seen: MutableSet<String>, snap: JSONObject, changed: JSONArray, added: JSONArray) {
+        val children = try {
+            doc.listFiles()
+        } catch (_: Exception) {
+            return
+        }
+        for (child in children) {
+            val name = child.name ?: continue
+            if (name.startsWith(".")) continue
+            val safe = sanitizeName(name)
+            val childRel = if (rel.isEmpty()) safe else "$rel/$safe"
+            if (child.isDirectory) {
+                walkDoc(child, childRel, seen, snap, changed, added)
+            } else if (child.isFile) {
+                seen.add(childRel)
+                val s = snap.optJSONArray(childRel)
+                if (s == null) added.put(childRel)
+                else if (s.optLong(0) != child.length() || s.optLong(1) != child.lastModified()) changed.put(childRel)
+            }
+        }
+    }
+
+    private fun compareTree(bookDir: String, uriStr: String, snap: JSONObject): JSONObject {
+        val changed = JSONArray()
+        val added = JSONArray()
+        val removed = JSONArray()
+        var err = ""
+        try {
+            val root = DocumentFile.fromTreeUri(this, Uri.parse(uriStr))
+            if (root == null) {
+                err = "授权失效，请重新选择文件夹"
+            } else {
+                val seen = HashSet<String>()
+                walkDoc(root, "", seen, snap, changed, added)
+                val it = snap.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    if (!seen.contains(k)) removed.put(k)
+                }
+            }
+        } catch (e: Exception) {
+            err = e.message ?: "检查失败"
+        }
+        val has = changed.length() + added.length() + removed.length() > 0
+        val o = JSONObject()
+            .put("dir", bookDir)
+            .put("name", File(bookDir).name)
+            .put("changed", changed)
+            .put("added", added)
+            .put("removed", removed)
+            .put("hasUpdate", has)
+        if (err.isNotEmpty()) o.put("error", err)
+        return o
+    }
+
+    private fun makeBackupZipInternal(): JSONObject {
+        return try {
+            val out = File(cacheDir, "backup.zip")
+            if (out.exists()) out.delete()
+            ZipOutputStream(FileOutputStream(out)).use { zos ->
+                listOf("state.json", "book_uris.json", "book_snapshots.json", RECENT_FILE).forEach { name ->
+                    val f = File(filesDir, name)
+                    if (f.exists()) {
+                        zos.putNextEntry(ZipEntry(name))
+                        FileInputStream(f).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+                val booksDir = File(filesDir, "books")
+                if (booksDir.isDirectory) {
+                    booksDir.walkTopDown().forEach { f ->
+                        if (f.isFile) {
+                            val rel = "books/" + f.relativeTo(booksDir).path.replace(File.separatorChar, '/')
+                            zos.putNextEntry(ZipEntry(rel))
+                            FileInputStream(f).use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+            }
+            JSONObject().put("ok", true).put("path", out.absolutePath).put("size", out.length())
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "打包失败")
+        }
+    }
+
+    private fun restoreBackupZipInternal(zip: File): JSONObject {
+        // 先解到临时目录校验，再整体替换 —— 失败不破坏现有数据
+        val tmpDir = File(filesDir, "restore_tmp")
+        return try {
+            if (!zip.exists()) return JSONObject().put("ok", false).put("error", "备份文件不存在")
+            if (tmpDir.exists()) tmpDir.deleteRecursively()
+            tmpDir.mkdirs()
+            var count = 0
+            ZipInputStream(FileInputStream(zip)).use { zis ->
+                while (true) {
+                    val e = zis.nextEntry ?: break
+                    val name = e.name
+                    if (name.contains("..")) {
+                        zis.closeEntry()
+                        continue
+                    }
+                    val f = File(tmpDir, name)
+                    if (e.isDirectory) {
+                        f.mkdirs()
+                    } else {
+                        f.parentFile?.mkdirs()
+                        FileOutputStream(f).use { zis.copyTo(it) }
+                        count++
+                    }
+                    zis.closeEntry()
+                }
+            }
+            if (!File(tmpDir, "state.json").exists()) {
+                tmpDir.deleteRecursively()
+                return JSONObject().put("ok", false).put("error", "不是有效的备份文件")
+            }
+            val booksDir = File(filesDir, "books")
+            if (booksDir.exists()) booksDir.deleteRecursively()
+            val tmpBooks = File(tmpDir, "books")
+            if (tmpBooks.exists()) {
+                if (!tmpBooks.renameTo(booksDir)) copyDir(tmpBooks, booksDir)
+            } else {
+                booksDir.mkdirs()
+            }
+            listOf("state.json", "book_uris.json", "book_snapshots.json", RECENT_FILE).forEach { name ->
+                val src = File(tmpDir, name)
+                if (src.exists()) {
+                    try {
+                        src.copyTo(File(filesDir, name), overwrite = true)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            tmpDir.deleteRecursively()
+            JSONObject().put("ok", true).put("files", count)
+        } catch (e: Exception) {
+            try {
+                tmpDir.deleteRecursively()
+            } catch (_: Exception) {
+            }
+            JSONObject().put("ok", false).put("error", e.message ?: "恢复失败")
+        }
     }
 
     // ---------- 在线更新（GitHub Release android-latest/mdreader.apk） ----------
@@ -362,27 +617,33 @@ class MainActivity : Activity() {
             // 同名目录重复选择：直接替换旧副本，避免同一本书多份占手机空间
             if (dest.exists()) dest.deleteRecursively()
             if (!dest.mkdirs()) return JSONObject().put("canceled", true).put("error", "无法写入目录")
-            copyDoc(root, dest)
+            val snap = JSONObject()
+            copyDoc(root, dest, "", snap)
+            saveSnapshot(dest.absolutePath, snap)
             JSONObject().put("canceled", false).put("folderPath", dest.absolutePath)
         } catch (e: Exception) {
             JSONObject().put("canceled", true).put("error", e.message ?: "复制失败")
         }
     }
 
-    private fun copyDoc(doc: DocumentFile, dest: File) {
+    private fun copyDoc(doc: DocumentFile, dest: File, rel: String = "", snap: JSONObject? = null) {
         val children = doc.listFiles()
         for (child in children) {
             val name = child.name ?: continue
             if (name.startsWith(".")) continue
-            val target = File(dest, sanitizeName(name))
+            val safe = sanitizeName(name)
+            val childRel = if (rel.isEmpty()) safe else "$rel/$safe"
+            val target = File(dest, safe)
             if (child.isDirectory) {
                 target.mkdirs()
-                copyDoc(child, target)
+                copyDoc(child, target, childRel, snap)
             } else if (child.isFile) {
                 try {
                     contentResolver.openInputStream(child.uri)?.use { input ->
                         FileOutputStream(target).use { out -> input.copyTo(out) }
                     }
+                    // 记录原文件大小/mtime，供「检查更新」对比
+                    snap?.put(childRel, JSONArray().put(child.length()).put(child.lastModified()))
                 } catch (_: Exception) {
                 }
             }
@@ -586,6 +847,182 @@ class MainActivity : Activity() {
             saveRecent(next)
             pruneBooks(next)
             return next.toString()
+        }
+
+        // ---- 原生状态存储（替代 WebView localStorage：清缓存/配额都不怕）----
+
+        @JavascriptInterface
+        fun stateGetAll(): String = synchronized(stateLock) {
+            try {
+                val f = File(filesDir, "state.json")
+                if (f.exists()) f.readText(Charsets.UTF_8) else "{}"
+            } catch (_: Exception) {
+                "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun stateSetAll(json: String): Boolean = synchronized(stateLock) {
+            try {
+                val f = File(filesDir, "state.json")
+                val tmp = File(filesDir, "state.json.tmp")
+                tmp.writeText(json, Charsets.UTF_8)
+                if (!tmp.renameTo(f)) {
+                    f.writeText(json, Charsets.UTF_8)
+                    tmp.delete()
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        // ---- 书架管理（占用空间 / 单本删除 / 检查更新 / 同步）----
+
+        @JavascriptInterface
+        fun booksUsage(): String {
+            val arr = JSONArray()
+            var total = 0L
+            try {
+                File(filesDir, "books").listFiles()?.forEach { d ->
+                    if (d.isDirectory) {
+                        val st = dirStats(d)
+                        total += st.first
+                        arr.put(
+                            JSONObject()
+                                .put("dir", d.absolutePath)
+                                .put("name", d.name)
+                                .put("bytes", st.first)
+                                .put("files", st.second)
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return JSONObject().put("totalBytes", total).put("books", arr).toString()
+        }
+
+        @JavascriptInterface
+        fun deleteBook(bookDir: String): String {
+            val booksRoot = File(filesDir, "books").absolutePath
+            if (!bookDir.startsWith("$booksRoot/")) {
+                return JSONObject().put("ok", false).put("error", "路径不允许").toString()
+            }
+            return try {
+                val d = File(bookDir)
+                val freed = if (d.exists()) dirStats(d).first else 0L
+                d.deleteRecursively()
+                try {
+                    val r = loadRecent()
+                    val n = JSONArray()
+                    for (i in 0 until r.length()) {
+                        val p = r.optString(i)
+                        if (p.isNotEmpty() && p != bookDir) n.put(p)
+                    }
+                    saveRecent(n)
+                } catch (_: Exception) {
+                }
+                try {
+                    val u = loadBookUris()
+                    u.remove(bookDir)
+                    bookUriFile().writeText(u.toString(), Charsets.UTF_8)
+                } catch (_: Exception) {
+                }
+                try {
+                    val s = loadSnapshots()
+                    s.remove(bookDir)
+                    snapshotFile().writeText(s.toString(), Charsets.UTF_8)
+                } catch (_: Exception) {
+                }
+                JSONObject().put("ok", true).put("freedBytes", freed).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("error", e.message ?: "删除失败").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun checkBookUpdates(): String {
+            val out = JSONArray()
+            try {
+                val snaps = loadSnapshots()
+                val uris = loadBookUris()
+                val keys = uris.keys()
+                while (keys.hasNext()) {
+                    val bookDir = keys.next()
+                    val uriStr = uris.optString(bookDir)
+                    if (uriStr.isEmpty() || !File(bookDir).exists()) continue
+                    val snap = snaps.optJSONObject(bookDir) ?: JSONObject()
+                    out.put(compareTree(bookDir, uriStr, snap))
+                }
+            } catch (_: Exception) {
+            }
+            return JSONObject().put("books", out).toString()
+        }
+
+        @JavascriptInterface
+        fun syncBook(bookDir: String): String {
+            val booksRoot = File(filesDir, "books").absolutePath
+            if (!bookDir.startsWith("$booksRoot/")) {
+                return JSONObject().put("ok", false).put("error", "路径不允许").toString()
+            }
+            return try {
+                val uriStr = loadBookUris().optString(bookDir, "")
+                if (uriStr.isEmpty()) {
+                    return JSONObject().put("ok", false).put("error", "没有原始文件夹授权").toString()
+                }
+                val root = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(uriStr))
+                    ?: return JSONObject().put("ok", false).put("error", "授权失效，请重新选择文件夹").toString()
+                val dest = File(bookDir)
+                dest.listFiles()?.forEach { it.deleteRecursively() }
+                val snap = JSONObject()
+                copyDoc(root, dest, "", snap)
+                saveSnapshot(bookDir, snap)
+                JSONObject().put("ok", true).put("copied", snap.length()).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("error", e.message ?: "同步失败").toString()
+            }
+        }
+
+        // ---- 备份导出/导入 ----
+
+        @JavascriptInterface
+        fun makeBackupZip(): String = makeBackupZipInternal().toString()
+
+        @JavascriptInterface
+        fun restoreBackupZip(path: String): String = restoreBackupZipInternal(File(path)).toString()
+
+        @JavascriptInterface
+        fun exportBackup() {
+            runOnUiThread {
+                try {
+                    val name = "mdreader-backup-" +
+                        SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(java.util.Date()) + ".zip"
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_TITLE, name)
+                    }
+                    startActivityForResult(intent, REQ_EXPORT_BACKUP)
+                } catch (e: Exception) {
+                    emitBackup("error") { it.put("message", e.message ?: "无法打开保存界面") }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun importBackup() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/octet-stream"))
+                    }
+                    startActivityForResult(intent, REQ_IMPORT_BACKUP)
+                } catch (e: Exception) {
+                    emitBackup("error") { it.put("message", e.message ?: "无法打开文件选择器") }
+                }
+            }
         }
 
         /** 删掉所有导入的书籍副本（「清空」时调用，释放手机空间） */

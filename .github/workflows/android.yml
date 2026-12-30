@@ -55,14 +55,29 @@ jobs:
       - name: Build debug APK
         working-directory: android-app
         env:
-          # 固定签名（与手机已装版本一致）→ app 内下载新版能覆盖安装，无需卸载
+          # 正式签名（release keystore，30 年有效）；与手机已装版本同签名 → app 内下载新版能覆盖安装。
+          # 首次从 debug 签名切到正式签名：旧版导出备份→卸载→装 0.2.0→导入备份。
           KEYSTORE_PATH: ${{ runner.temp }}/mdreader.jks
-          KEYSTORE_PASSWORD: android
-          KEYSTORE_ALIAS: androiddebugkey
-          KEYSTORE_KEY_PASSWORD: android
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
           EDGE_TTS_BASE: ${{ secrets.EDGE_TTS_BASE }}
           EDGE_TTS_TOKEN: ${{ secrets.EDGE_TTS_TOKEN }}
         run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK signature
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "no KEYSTORE_B64 secret → skip signature assertion"
+            exit 0
+          fi
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs android-app/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/certs.txt
+          EXPECTED="2cdc72562b9d7ade177a88cc94834727bfafc8b72e82b0a8245010318ddea69b"
+          grep -i "SHA-256 digest: $EXPECTED" /tmp/certs.txt && echo "SIGNATURE OK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

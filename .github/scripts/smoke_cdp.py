@@ -268,7 +268,23 @@ def main() -> int:
     upd_ok = bool(upd_btn) and len(upd_log) >= 1 and upd_log[0].get("type") in ("available", "none")
     print("update checks:", bool(upd_btn), upd_ok)
 
-    # 6. 重启恢复：reload 后应自动恢复文件清单并重新打开上次那篇
+    # 5.5 书库工具（M1）：面板可见 + 占用显示 + 检查更新接口结构
+    lib_tools = c.eval(
+        """(() => {
+          const t = document.getElementById('library-tools');
+          const u = document.getElementById('library-usage');
+          const b = document.getElementById('check-updates-btn');
+          return {visible: !!t && !t.classList.contains('hidden'), usage: u ? u.textContent : '', btn: !!b};
+        })()"""
+    )
+    print("library tools:", json.dumps(lib_tools, ensure_ascii=False))
+    chk = c.eval("JSON.parse(window.MdBridge.checkBookUpdates())")
+    print("checkBookUpdates:", json.dumps(chk)[:200])
+    lib_ok = bool(lib_tools) and bool(lib_tools.get("visible")) and ("书库" in (lib_tools.get("usage") or "")) and bool(lib_tools.get("btn"))
+    check_iface_ok = isinstance(chk, dict) and isinstance(chk.get("books"), list)
+
+    # 6. 重启恢复（A1.1/A1.2/A1.3）：清掉 localStorage 再 reload —— 状态必须来自原生 state.json
+    c.eval("localStorage.clear()")
     c.call("Page.reload")
     time.sleep(3)
     restored, reopened = 0, False
@@ -298,6 +314,51 @@ def main() -> int:
     print("edit: editor=", ed_ok, "rendered=", edit_rendered, "disk=", edit_disk)
     edit_ok = ed_ok and edit_rendered and edit_disk
 
+    # 8. 备份 roundtrip（A1.7）：导出 zip → 位置改掉 → 从 zip 恢复 → 重载后回到备份时点
+    bk = c.eval("window.api.books.makeBackupZip()") or {}
+    print("backup zip:", json.dumps(bk)[:200])
+    bk_ok = bool(bk.get("ok")) and int(bk.get("size") or 0) > 100
+    c.eval("document.getElementById('reader-source').scrollTop = 0")
+    time.sleep(0.8)
+    c.eval("window.api.books.restoreBackupZip(%s)" % json.dumps(bk.get("path") or ""))
+    c.call("Page.reload")
+    time.sleep(3)
+    bk_files, bk_scroll = 0, 0.0
+    for _ in range(15):
+        try:
+            bk_files = c.eval("(typeof fileManager !== 'undefined' && fileManager.files.length) || 0") or 0
+            bk_scroll = c.eval("(document.getElementById('reader-source') || {}).scrollTop || 0") or 0
+        except Exception:
+            bk_files, bk_scroll = 0, 0.0
+        if bk_files and bk_scroll > 100:
+            break
+        time.sleep(1)
+    print("backup restore: files=", bk_files, "scroll=", bk_scroll)
+    backup_ok = bk_ok and bk_files >= 1 and bk_scroll > 100
+
+    # 9. 书架管理（A1.4）：占用>0 → 删这本书 → 副本删掉/进度清掉/占用=0 → 重载不再自动恢复
+    usage1 = c.eval("window.api.books.usage()") or {}
+    c.eval("window.confirm = function () { return true; }")
+    c.eval("fileManager.deleteBookOfFile(fileManager.files[0])")
+    time.sleep(1.2)
+    files_after_del = c.eval("fileManager.files.length") or 0
+    usage2 = c.eval("window.api.books.usage()") or {}
+    pos_left = c.eval("Object.keys(storage.get('positions', {}) || {}).filter(k => k.indexOf('test-book') >= 0).length") or 0
+    prog_left = c.eval("Object.keys(storage.get('progress', {}) || {}).filter(k => k.indexOf('test-book') >= 0).length") or 0
+    print("delete book: before=", usage1.get("totalBytes"), "files=", files_after_del, "after=", usage2.get("totalBytes"), "pos_left=", pos_left, "prog_left=", prog_left)
+    c.call("Page.reload")
+    time.sleep(3)
+    gone = c.eval("(typeof fileManager !== 'undefined') ? fileManager.files.length : -1")
+    print("after delete reload files:", gone)
+    delete_ok = (
+        int(usage1.get("totalBytes") or 0) > 0
+        and files_after_del == 0
+        and int(usage2.get("totalBytes") or 0) == 0
+        and pos_left == 0
+        and prog_left == 0
+        and gone == 0
+    )
+
     ok = (
         shown
         and layout_ok
@@ -316,8 +377,12 @@ def main() -> int:
         and jump_ok
         and search_ok
         and upd_ok
+        and lib_ok
+        and check_iface_ok
         and restore_ok
         and edit_ok
+        and backup_ok
+        and delete_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
