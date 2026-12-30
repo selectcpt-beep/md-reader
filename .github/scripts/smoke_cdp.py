@@ -78,17 +78,16 @@ def main() -> int:
     print("OK window.api injected")
     print("UA:", c.eval("navigator.userAgent"))
 
-    # 1.5 布局：Android 15 edge-to-edge 下工具栏不能被状态栏盖住（toolbar.top > 0）
+    # 1.5 布局：Android 15 edge-to-edge 下 WebView 要被子容器留出系统栏高度（viewport 比整屏矮）
     layout = c.eval(
         """(() => {
-          const tb = document.querySelector('.toolbar');
-          const r = tb ? tb.getBoundingClientRect() : null;
           return {innerH: window.innerHeight, innerW: window.innerWidth,
-                  toolbarTop: r ? Math.round(r.top) : -1, dpr: window.devicePixelRatio};
+                  screenH: (window.screen && window.screen.height) || 0, dpr: window.devicePixelRatio};
         })()"""
     )
     print("layout:", json.dumps(layout))
-    layout_ok = (layout or {}).get("toolbarTop", -1) >= 16
+    _sh = (layout or {}).get("screenH") or 915
+    layout_ok = bool(layout) and layout.get("innerH", 9999) <= _sh - 40
 
     def resumed():
         out = adb("shell", "dumpsys", "activity", "activities")
@@ -161,14 +160,24 @@ def main() -> int:
     print("tts ui:", json.dumps(tts_ui, ensure_ascii=False))
     adb_screencap(f"{out}/04-tts-bar.png")
 
-    # CI 构建没有 edge token → ttsStart('edge') 应回 error 事件
+    # 云希：CI 有 token 时走真实合成（等 done）；没配置时应回「未配置」error
+    edge_available = bool(c.eval("window.MdBridge.ttsEdgeAvailable()"))
+    print("edge available:", edge_available)
     c.eval(
         "window.__ttsLog = []; window.__ttsEvent = function(ev){ window.__ttsLog.push(ev); };"
-        "window.MdBridge.ttsStart('edge', 1.0, JSON.stringify(['测试。']));"
+        "window.MdBridge.ttsStart('edge', 1.0, JSON.stringify(['你好，这是云希朗读测试。']));"
     )
-    time.sleep(1.5)
-    edge_log = c.eval("window.__ttsLog") or []
+    edge_log = []
+    for _ in range(40):
+        time.sleep(1)
+        edge_log = c.eval("window.__ttsLog") or []
+        if any(e.get("type") in ("done", "error") for e in edge_log):
+            break
     print("tts edge log:", json.dumps(edge_log, ensure_ascii=False))
+    if edge_available:
+        edge_ok = any(e.get("type") == "done" for e in edge_log)
+    else:
+        edge_ok = any(e.get("type") == "error" for e in edge_log)
 
     # 系统 TTS：桥能起播/报错即通（模拟器镜像不一定带中文语音引擎）
     c.eval(
@@ -188,9 +197,8 @@ def main() -> int:
         pass
 
     tts_ok = bool(tts_ui.get("bar")) and bool(tts_ui.get("btn"))
-    edge_err_ok = any(e.get("type") == "error" for e in edge_log)
     sys_ok = any(e.get("type") in ("chunk", "done", "error") for e in syslog)
-    print("tts checks:", tts_ok, edge_err_ok, sys_ok)
+    print("tts checks:", tts_ok, edge_ok, sys_ok)
 
     # 5. 在线更新：侧栏按钮存在 + 能收发一次检查事件
     upd_btn = c.eval("!!document.getElementById('md-update-btn')")
@@ -219,7 +227,7 @@ def main() -> int:
         and len(info.get("imgs", [])) >= 1
         and all(i.get("complete") and i.get("nw", 0) > 0 for i in info["imgs"])
         and tts_ok
-        and edge_err_ok
+        and edge_ok
         and sys_ok
         and upd_ok
     )
