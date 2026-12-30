@@ -200,6 +200,27 @@ def main() -> int:
     sys_ok = any(e.get("type") in ("chunk", "done", "error") for e in syslog)
     print("tts checks:", tts_ok, edge_ok, sys_ok)
 
+    # 4.6 朗读起点 = 当前屏幕位置（滚到页面中部后点「朗读」，首个 chunk 不应从 0 开始）
+    scrolled = c.eval(
+        """(() => {
+          const p = document.getElementById('reader-source');
+          if (!p) return -1;
+          p.scrollTop = Math.floor((p.scrollHeight - p.clientHeight) * 0.55);
+          return p.scrollTop;
+        })()"""
+    )
+    time.sleep(0.6)
+    c.eval("window.__ttsLog = []; window.__ttsEvent = function(ev){ window.__ttsLog.push(ev); };")
+    c.eval("document.getElementById('tts-toggle').click()")
+    time.sleep(1.5)
+    start_log = c.eval("window.__ttsLog") or []
+    first_idx = next((e.get("index") for e in start_log if e.get("type") == "chunk"), None)
+    print("scroll-start: scrollTop=", scrolled, "first_idx=", first_idx,
+          "log=", json.dumps(start_log, ensure_ascii=False)[:160])
+    c.eval("window.MdBridge.ttsStop()")
+    time.sleep(0.5)
+    scroll_start_ok = first_idx is not None and first_idx > 0
+
     # 5. 在线更新：侧栏按钮存在 + 能收发一次检查事件
     upd_btn = c.eval("!!document.getElementById('md-update-btn')")
     c.eval(
@@ -229,6 +250,7 @@ def main() -> int:
         and tts_ok
         and edge_ok
         and sys_ok
+        and scroll_start_ok
         and upd_ok
     )
     print("RESULT:", "PASS" if ok else "FAIL")

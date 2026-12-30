@@ -182,24 +182,19 @@
     return chunks;
   }
 
-  // 从当前阅读位置所在章节（最近的 h1-h4）开始读
+  // 从当前屏幕位置开始读（取视口顶部第一块可见内容，不再回退到本章标题——长章节里那样等于从头读）
   function findStartIndex(blocks, chunks) {
+    var tb = document.querySelector('.toolbar');
+    var limit = tb ? tb.getBoundingClientRect().bottom + 6 : 70;
     var curBlock = 0;
     for (var i = 0; i < blocks.length; i++) {
       var r = blocks[i].el.getBoundingClientRect();
-      if (r.bottom > 70) {
+      if (r.bottom > limit) {
         curBlock = i;
         break;
       }
     }
-    var h = curBlock;
-    for (var j = curBlock; j >= 0; j--) {
-      if (/^H[1-4]$/.test(blocks[j].tag)) {
-        h = j;
-        break;
-      }
-    }
-    var el = blocks[h].el;
+    var el = blocks[curBlock].el;
     for (var k = 0; k < chunks.length; k++) {
       if (chunks[k].el === el) return k;
     }
